@@ -153,12 +153,6 @@ const {
           playerState: "synchronized" | "error";
         }) => void;
         reconnect?: { onReconnected?: () => void };
-        onStateChange?: (state: {
-          isPlaying: boolean;
-          volume: number;
-          muted: boolean;
-          playerState: "synchronized" | "error";
-        }) => void;
       } | null,
     },
     mockUseMediaBrowserMetaData: vi.fn(() => vi.fn()),
