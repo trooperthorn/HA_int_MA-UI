@@ -1,6 +1,6 @@
 import ItemsListing from "@/components/ItemsListing.vue";
 import type { MusicAssistantApi } from "@/plugins/api";
-import type { Track } from "@/plugins/api/interfaces";
+import type { Album, Track } from "@/plugins/api/interfaces";
 import {
   eventbus,
   type DeleteConfirmationDialogEvent,
@@ -8,6 +8,9 @@ import {
 import { store } from "@/plugins/store";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, type SetupContext } from "vue";
+import { album } from "../fixtures/album";
+import { artist } from "../fixtures/artist";
 import { genre } from "../fixtures/genre";
 import { track } from "../fixtures/track";
 
@@ -132,6 +135,7 @@ function clearSelectionHandlers() {
 
 function mountListingRaw(
   props: Partial<InstanceType<typeof ItemsListing>["$props"]> = {},
+  stubs: Record<string, unknown> = {},
 ) {
   return mount(ItemsListing, {
     props: {
@@ -157,6 +161,7 @@ function mountListingRaw(
         TabsList: true,
         TabsTrigger: true,
         "v-divider": true,
+        ...stubs,
       },
     },
   });
@@ -526,6 +531,238 @@ describe("ItemsListing select all", () => {
     await flushPromises();
 
     expect(selection(listing)).toHaveLength(1);
+  });
+});
+
+describe("ItemsListing restore state", () => {
+  beforeEach(() => {
+    eventbus.all.clear();
+    events.listeners.length = 0;
+    mockGetLibraryGenres.mockReset();
+    mockGetLibraryGenres.mockResolvedValue([]);
+    mockSubscribeMulti.mockReset();
+    mockSubscribeMulti.mockImplementation(events.subscribeMulti);
+    store.prevState = undefined;
+  });
+
+  type Props = InstanceType<typeof ItemsListing>["$props"];
+  type LoadItemsFn = NonNullable<Props["loadItems"]>;
+
+  /** Mounts an artist-albums listing whose items come from `loadItems`. */
+  function mountArtistAlbums(
+    parentItem: Props["parentItem"],
+    loadItems: LoadItemsFn,
+  ) {
+    return mountListingRaw({
+      itemtype: "artistalbums",
+      path: "artistalbums",
+      restoreState: true,
+      parentItem,
+      loadPagedData: undefined,
+      loadItems,
+    });
+  }
+
+  function shownItems(listing: ReturnType<typeof mountListingRaw>) {
+    return (listing.vm as unknown as { pagedItems: { uri: string }[] })
+      .pagedItems;
+  }
+
+  /** Loads and closes a listing so its items land in the restore cache. */
+  async function cacheArtistAlbums(
+    parentItem: Props["parentItem"],
+    cached: Album[],
+  ) {
+    const first = mountArtistAlbums(
+      parentItem,
+      vi.fn<LoadItemsFn>().mockResolvedValue(cached),
+    );
+    await flushPromises();
+    first.unmount();
+  }
+
+  it("restores the cached items when the same parent is reopened", async () => {
+    const parent = artist({ item_id: "1" });
+    const cached = album({ item_id: "a1" });
+    await cacheArtistAlbums(parent, [cached]);
+
+    const loadItems = vi.fn<LoadItemsFn>().mockResolvedValue([]);
+    const listing = mountArtistAlbums(parent, loadItems);
+    await flushPromises();
+
+    // the previous albums are restored without hitting the loader again
+    expect(loadItems).not.toHaveBeenCalled();
+    expect(shownItems(listing).map((item) => item.uri)).toEqual([cached.uri]);
+  });
+
+  it("reloads instead of showing another artist's cached albums", async () => {
+    await cacheArtistAlbums(artist({ item_id: "1" }), [
+      album({ item_id: "a1" }),
+    ]);
+
+    const nextAlbum = album({ item_id: "a2" });
+    const loadItems = vi.fn<LoadItemsFn>().mockResolvedValue([nextAlbum]);
+    const listing = mountArtistAlbums(artist({ item_id: "2" }), loadItems);
+    await flushPromises();
+
+    // the shared "artistalbums" path must not carry the first artist's albums over
+    expect(loadItems).toHaveBeenCalled();
+    expect(shownItems(listing).map((item) => item.uri)).toEqual([
+      nextAlbum.uri,
+    ]);
+  });
+
+  it("restores a parentless listing (e.g. a library page)", async () => {
+    const cached = album({ item_id: "a1" });
+    await cacheArtistAlbums(undefined, [cached]);
+
+    const loadItems = vi.fn<LoadItemsFn>().mockResolvedValue([]);
+    const listing = mountArtistAlbums(undefined, loadItems);
+    await flushPromises();
+
+    // a listing with no parent still matches itself and restores its items
+    expect(loadItems).not.toHaveBeenCalled();
+    expect(shownItems(listing).map((item) => item.uri)).toEqual([cached.uri]);
+  });
+});
+
+describe("ItemsListing failed load", () => {
+  type LoadStatus = "ok" | "empty" | "loading" | "error";
+  type LoadItems = NonNullable<
+    InstanceType<typeof ItemsListing>["$props"]["loadItems"]
+  >;
+  type OnLoad = (options: {
+    side: string;
+    done: (status: LoadStatus) => void;
+  }) => Promise<void>;
+
+  // the infinite scroller as a box that hands out its load callback and shows its
+  // error slot, so a test can stand in for it loading the next page
+  const InfiniteScrollStub = {
+    name: "VInfiniteScroll",
+    props: { onLoad: { type: Function, default: undefined } },
+    setup(props: { onLoad?: OnLoad }, { slots }: SetupContext) {
+      return () =>
+        h("div", [
+          slots.default?.(),
+          slots.error?.({
+            side: "end",
+            props: {
+              onClick: () => props.onLoad?.({ side: "end", done: () => {} }),
+            },
+          }),
+        ]);
+    },
+  };
+
+  // the shared Container mock drops its slot, so these tests render it to reach
+  // the scroller inside, and stub the Vuetify layout the scroller then shows
+  const failedLoadStubs = {
+    Container: { template: "<div><slot /></div>" },
+    VInfiniteScroll: InfiniteScrollStub,
+    VRow: { template: "<div><slot /></div>" },
+    VCol: { template: "<div><slot /></div>" },
+    VVirtualScroll: true,
+    VSnackbar: true,
+    VBtn: true,
+  };
+
+  beforeEach(() => {
+    eventbus.all.clear();
+    events.listeners.length = 0;
+    mockGetLibraryGenres.mockReset();
+    mockGetLibraryGenres.mockResolvedValue([]);
+    mockSubscribeMulti.mockReset();
+    mockSubscribeMulti.mockImplementation(events.subscribeMulti);
+    store.prevState = undefined;
+    store.currentUser = undefined;
+  });
+
+  function mountFailingListing(loadItems: LoadItems) {
+    return mountListingRaw(
+      {
+        itemtype: "playlisttracks",
+        path: "playlist.1.apple_music",
+        showGenreFilter: false,
+        loadPagedData: undefined,
+        loadItems,
+      },
+      failedLoadStubs,
+    );
+  }
+
+  async function scrollerLoads(listing: ReturnType<typeof mountListingRaw>) {
+    const done = vi.fn();
+    const onLoad = listing
+      .findComponent({ name: "VInfiniteScroll" })
+      .props("onLoad") as OnLoad;
+    await onLoad({ side: "end", done });
+    await flushPromises();
+    return done;
+  }
+
+  function retryButton(listing: ReturnType<typeof mountListingRaw>) {
+    return listing
+      .findAll("button")
+      .find((button) => button.text() === "settings.retry");
+  }
+
+  it("does not load again on its own after a load failed", async () => {
+    const loadItems = vi
+      .fn<LoadItems>()
+      .mockRejectedValue(new Error("rate limited"));
+    const listing = mountFailingListing(loadItems);
+    await flushPromises();
+
+    // a new scroller loads as soon as it shows up, which is what kept retrying
+    const done = await scrollerLoads(listing);
+    await scrollerLoads(listing);
+    await scrollerLoads(listing);
+
+    expect(loadItems).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenCalledWith("error");
+  });
+
+  it("loads from the start again when the user retries", async () => {
+    const loadItems = vi
+      .fn<LoadItems>()
+      .mockRejectedValueOnce(new Error("rate limited"))
+      .mockResolvedValue([track()]);
+    const listing = mountFailingListing(loadItems);
+    await flushPromises();
+
+    await retryButton(listing)!.trigger("click");
+    await flushPromises();
+
+    expect(loadItems).toHaveBeenCalledTimes(2);
+    expect(loadItems.mock.calls[1][0]).toMatchObject({ offset: 0 });
+    // loaded, so the scroller finds the end instead of the failure
+    expect(await scrollerLoads(listing)).toHaveBeenCalledWith("empty");
+  });
+
+  it("retries the page that failed, not the one after it", async () => {
+    const offsets: number[] = [];
+    let fail = false;
+    const loadPagedData = vi.fn(async (params: { offset: number }) => {
+      offsets.push(params.offset);
+      if (fail) {
+        fail = false;
+        throw new Error("rate limited");
+      }
+      return [track(), track()];
+    });
+    const listing = mountListingRaw(
+      { showGenreFilter: false, loadPagedData, limit: 2 },
+      failedLoadStubs,
+    );
+    await flushPromises();
+
+    fail = true;
+    expect(await scrollerLoads(listing)).toHaveBeenCalledWith("error");
+    await retryButton(listing)!.trigger("click");
+    await flushPromises();
+
+    expect(offsets).toEqual([0, 2, 2]);
   });
 });
 
