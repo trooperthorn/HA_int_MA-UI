@@ -4,7 +4,7 @@
     ref="form"
     v-model="valid"
     :disabled="disabled"
-    :class="{ 'floating-save-clearance': !disabled && !inlineSave }"
+    :class="{ 'floating-save-clearance': !disabled }"
   >
     <!-- Generic settings section -->
     <div

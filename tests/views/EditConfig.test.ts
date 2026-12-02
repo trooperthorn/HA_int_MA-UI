@@ -405,6 +405,27 @@ describe("EditConfig", () => {
       expect(wrapper.get(".floating-save").classes()).toContain(cssClass);
     },
   );
+
+  it("leaves room below the last row for the floating save action", () => {
+    const wrapper = mountEntries([
+      entry({ key: "server", type: ConfigEntryType.STRING }),
+    ]);
+
+    expect(wrapper.get("v-form-stub").classes()).toContain(
+      "floating-save-clearance",
+    );
+  });
+
+  it("leaves no room for a save action when the form is disabled", () => {
+    const wrapper = mountEntries(
+      [entry({ key: "server", type: ConfigEntryType.STRING })],
+      true,
+    );
+
+    expect(wrapper.get("v-form-stub").classes()).not.toContain(
+      "floating-save-clearance",
+    );
+  });
 });
 
 describe("EditConfig unsaved changes", () => {
