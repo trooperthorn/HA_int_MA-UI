@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   build:
+    # Upstream-only: needs upstream's PyPI, bot and Lokalise secrets. Kept
+    # from running here so adding a secret can't start unreviewed publishes.
+    if: github.repository == 'music-assistant/frontend'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
