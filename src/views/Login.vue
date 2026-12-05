@@ -456,6 +456,7 @@ import {
 } from "@/helpers/guest_session";
 import { sanitizeDashboardViewerPath } from "@/helpers/dashboard_viewer_access";
 import {
+  type ConnectionIdentity,
   createLocalConnectionIdentity,
   createRemoteConnectionIdentity,
 } from "@/helpers/connection_identity";
@@ -501,7 +502,9 @@ const isRemoteOnlyMode = computed(() => {
   if (window.location.hostname === "app.music-assistant.io") {
     return true;
   }
-  // Check for remote=1 query parameter (for testing/development)
+  // remote=1 is a development aid; production builds ignore it so a link
+  // cannot switch a self-hosted page into remote-only auto-connect.
+  if (!import.meta.env.DEV) return false;
   const urlParams = new URLSearchParams(window.location.search);
   return urlParams.get("remote") === "1";
 });
@@ -757,17 +760,43 @@ type StoredTokenAuthResult =
   | "reloading";
 
 /**
+ * Return the saved token only when it belongs to the given server.
+ *
+ * A regular token goes only to the connection it was bound to after its last
+ * sign-in. Without this, a link naming someone else's Remote ID would make the
+ * tab connect there and hand over the saved session. A guest token is tab
+ * scoped and goes only to the Remote ID the guest joined, when there is one.
+ *
+ * :param identity: The connection about to be authenticated.
+ * :return: The token to send, or null when none is saved for that connection.
+ */
+function storedTokenFor(
+  identity: ConnectionIdentity | undefined,
+): string | null {
+  if (!identity) return null;
+  if (authManager.guestSessionKind()) {
+    const guestIdentity = createRemoteConnectionIdentity(
+      sessionStorage.getItem(GUEST_REMOTE_ID_STORAGE_KEY),
+    );
+    return guestIdentity === undefined || guestIdentity === identity
+      ? authManager.getToken()
+      : null;
+  }
+  return authManager.getPersistentToken(identity);
+}
+
+/**
  * Try to authenticate with stored token after connection
  *
- * :param token: Token to use instead of the stored one; passing it also skips
- *     the cleanup of a rejected stored session.
+ * :param token: Token to send; defaults to the one this tab holds. Callers
+ *     connecting to a server the URL or storage named pass storedTokenFor().
  * :return: The outcome; only "failed" leaves the caller anything to do, as
  *     every other outcome has already taken over the tab.
  */
 const tryStoredTokenAuth = async (
-  token?: string,
+  token?: string | null,
 ): Promise<StoredTokenAuthResult> => {
-  const authToken = token || authManager.getToken();
+  const authToken = token === undefined ? authManager.getToken() : token;
   if (!authToken) {
     return "failed";
   }
@@ -783,7 +812,7 @@ const tryStoredTokenAuth = async (
     return "authenticated";
   } catch (error) {
     // a blip says nothing about token validity; reconnect flow will retry
-    if (token || error instanceof ConnectionLostError) return "failed";
+    if (error instanceof ConnectionLostError) return "failed";
 
     const ended = authManager.endRejectedGuestSession();
     switch (ended.outcome) {
@@ -1442,8 +1471,12 @@ const autoConnect = async () => {
       clearPendingGuestAuth();
     }
 
-    // Use stored token for auto-login (only if no pending guest code)
-    const storedToken = hasPendingGuestCode ? null : authManager.getToken();
+    // Use stored token for auto-login (only if no pending guest code), and
+    // only the one bound to the Remote ID we are about to connect to.
+    const candidateRemoteId = urlRemoteIdForAutoConnect || storedRemoteId;
+    const storedToken = hasPendingGuestCode
+      ? null
+      : storedTokenFor(createRemoteConnectionIdentity(candidateRemoteId));
 
     // Auto-connect if we have remote_id from URL (from portal redirect)
     // or if we have stored credentials
@@ -1472,7 +1505,7 @@ const autoConnect = async () => {
         if (await waitForApiConnection()) {
           // Try to authenticate with stored token (if available)
           if (storedToken) {
-            const storedTokenAuth = await tryStoredTokenAuth();
+            const storedTokenAuth = await tryStoredTokenAuth(storedToken);
             if (storedTokenAuth === "authenticated") {
               console.info("[Login] Remote auto-login successful!");
             }
@@ -1615,11 +1648,15 @@ const autoConnect = async () => {
     }
   }
 
-  // 4. Try stored remote ID + token (auto-connect remote)
+  // 4. Try stored remote ID + token (auto-connect remote). Any remote the tab
+  // once reached is remembered, so only send a token bound to it.
   const storedRemoteId = getStoredRemoteId();
+  const remoteToken = storedTokenFor(
+    createRemoteConnectionIdentity(storedRemoteId),
+  );
   const hasPendingJoinCode =
     sessionStorage.getItem(PENDING_JOIN_CODE_STORAGE_KEY) !== null;
-  if (storedRemoteId && storedToken && !hasPendingJoinCode) {
+  if (storedRemoteId && remoteToken && !hasPendingJoinCode) {
     connectionStatusMessage.value = t(
       "login.connecting_remote",
       "Connecting to remote server...",
@@ -1633,7 +1670,7 @@ const autoConnect = async () => {
       emit("connected", transport);
 
       if (await waitForApiConnection()) {
-        const storedTokenAuth = await tryStoredTokenAuth();
+        const storedTokenAuth = await tryStoredTokenAuth(remoteToken);
         if (storedTokenAuth !== "failed") return;
       }
 

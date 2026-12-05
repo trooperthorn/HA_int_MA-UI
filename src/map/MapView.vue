@@ -155,6 +155,7 @@
 </template>
 
 <script setup lang="ts">
+import { quadtree, type Quadtree } from "d3-quadtree";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { Button } from "@/components/ui/button";
 import { api } from "@/plugins/api";
@@ -162,7 +163,6 @@ import { layoutArc } from "@/vendor/graph-core/arc";
 import { layoutForce } from "@/vendor/graph-core/force";
 import {
   fitCamera,
-  pickNode,
   render,
   screenToWorld,
   type Camera,
@@ -171,6 +171,7 @@ import type {
   Dataset,
   GraphEntity,
   Layout,
+  NodePos,
   ViewId,
 } from "@/vendor/graph-core/types";
 import {
@@ -202,6 +203,42 @@ let camera: Camera = { x: 0, y: 0, k: 1 };
 let size = { w: 800, h: 600 };
 let drag: { x: number; y: number; cam: Camera; moved: number } | null = null;
 let observer: ResizeObserver | null = null;
+let paintFrame = 0;
+// The vendored pickNode() builds a quadtree from every node on each call, and
+// hover calls it on every pointer move; keep one tree per layout instead.
+let pickIndex: { layout: Layout; tree: Quadtree<NodePos> } | null = null;
+
+const entitiesById = computed(
+  () =>
+    new Map<string, GraphEntity>(
+      (dataset.value?.entities ?? []).map((entity) => [entity.id, entity]),
+    ),
+);
+
+/** Same hit test as graph-core's pickNode, against a cached quadtree. */
+function pickAt(wx: number, wy: number): string | null {
+  if (pickIndex?.layout !== layout) {
+    pickIndex = {
+      layout,
+      tree: quadtree<NodePos>()
+        .x((d) => d.x)
+        .y((d) => d.y)
+        .addAll(layout.nodes),
+    };
+  }
+  const hit = pickIndex.tree.find(wx, wy, 40);
+  if (!hit) return null;
+  return Math.hypot(hit.x - wx, hit.y - wy) <= hit.r + 8 ? hit.entityId : null;
+}
+
+/** Coalesce pointer-driven repaints into at most one per animation frame. */
+function schedulePaint() {
+  if (paintFrame) return;
+  paintFrame = requestAnimationFrame(() => {
+    paintFrame = 0;
+    paint();
+  });
+}
 
 const groupCounts = computed(() => {
   const out: Record<string, number> = {};
@@ -320,8 +357,12 @@ function paint() {
   const data = dataset.value;
   if (!canvas || !data) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.round(size.w * dpr);
-  canvas.height = Math.round(size.h * dpr);
+  const width = Math.round(size.w * dpr);
+  const height = Math.round(size.h * dpr);
+  // Assigning width/height reallocates the backing store even when unchanged,
+  // so only do it on a real resize; render() repaints the whole frame anyway.
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
@@ -339,7 +380,7 @@ function paint() {
 
   render(ctx, size.w, size.h, {
     layout,
-    entities: new Map(data.entities.map((entity) => [entity.id, entity])),
+    entities: entitiesById.value,
     camera,
     showLabels: showLabels.value,
     hovered: hovered.value,
@@ -406,7 +447,7 @@ function onWheel(event: WheelEvent) {
     x: px - ((px - camera.x) / camera.k) * k,
     y: py - ((py - camera.y) / camera.k) * k,
   };
-  paint();
+  schedulePaint();
 }
 
 function onPointerDown(event: PointerEvent) {
@@ -422,7 +463,7 @@ function onPointerMove(event: PointerEvent) {
     const dy = event.clientY - drag.y;
     drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
     camera = { k: drag.cam.k, x: drag.cam.x + dx, y: drag.cam.y + dy };
-    paint();
+    schedulePaint();
     return;
   }
   const [wx, wy] = screenToWorld(
@@ -430,10 +471,10 @@ function onPointerMove(event: PointerEvent) {
     event.clientX - rect.left,
     event.clientY - rect.top,
   );
-  const hit = pickNode(layout, wx, wy);
+  const hit = pickAt(wx, wy);
   if (hit !== hovered.value) {
     hovered.value = hit;
-    paint();
+    schedulePaint();
   }
 }
 
@@ -448,7 +489,7 @@ function onPointerUp(event: PointerEvent) {
     event.clientX - rect.left,
     event.clientY - rect.top,
   );
-  const hit = pickNode(layout, wx, wy);
+  const hit = pickAt(wx, wy);
   select(hit && hit !== selected.value ? hit : null);
 }
 
@@ -470,6 +511,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  if (paintFrame) cancelAnimationFrame(paintFrame);
   observer?.disconnect();
   canvasEl.value?.removeEventListener("wheel", onWheel);
 });

@@ -27,16 +27,25 @@ env:
   NODE_OPTIONS: --max_old_space_size=6144
 
 jobs:
-  publish:
-    name: Build and publish the wheel
+  # Installs, tests and builds with a read-only token. Dependency install
+  # scripts, vitest and vite plugins all run here, so nothing in this job can
+  # write to the repository or see the release App's private key.
+  build:
+    name: Build the wheel
+    # A manual run must not publish a branch that skipped review.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - name: Check out main with tags
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Decide the version
         id: version
@@ -76,18 +85,20 @@ jobs:
         with:
           version: 11.8.0
 
+      # No dependency cache: every main run could write to a shared pnpm
+      # store, and a release should install only what the lockfile pins.
       - name: Set up Node
         if: steps.version.outputs.publish == 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
 
       - name: Install dependencies
         if: steps.version.outputs.publish == 'true'
         run: |
           pnpm install --frozen-lockfile
-          python3 -m pip install build tomli tomli-w
+          python3 -m pip install --only-binary :all: --require-hashes \
+            -r .github/requirements-release.txt
 
       - name: Set the package version
         if: steps.version.outputs.publish == 'true'
@@ -112,25 +123,67 @@ jobs:
         env:
           CI: true
 
+      # --no-isolation builds with the hash-pinned setuptools above instead
+      # of whatever setuptools PyPI serves at build time.
       - name: Build the bundle and the wheel
         if: steps.version.outputs.publish == 'true'
         run: |
           pnpm build
           rm -rf dist music_assistant_frontend.egg-info
-          python3 -m build
+          python3 -m build --no-isolation
           .github/scripts/verify-python-package.sh
           (cd dist && sha256sum -- *.whl > SHA256SUMS)
           cat dist/SHA256SUMS
 
-      - name: Tag and publish the release
+      - name: Keep the wheel for the publish job
         if: steps.version.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel
+          path: |
+            dist/*.whl
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  # Holds the write token and the release App key, and runs no code from the
+  # repository or its dependencies: it only attests, tags and uploads what the
+  # build job produced.
+  publish:
+    name: Publish the wheel
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Fetch the built wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel
+          path: dist
+
+      - name: Check the wheel against its checksum
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+
+      # Lets the app repository prove the wheel came from this workflow on
+      # main: gh attestation verify <wheel> -R trooperthorn/HA_int_MA-UI
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.whl
+
+      - name: Tag and publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if ! git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/$TAG" >/dev/null 2>&1; then
             gh api --method POST "/repos/${GITHUB_REPOSITORY}/git/refs" \
               --field "ref=refs/tags/$TAG" --field "sha=$GITHUB_SHA" >/dev/null
           fi
@@ -150,7 +203,6 @@ jobs:
       # it now turns a merge here into an app update within the hour. Needs the
       # release GitHub App (ha-soc-release-automation) installed on both repos.
       - name: Check the release-automation credentials
-        if: steps.version.outputs.publish == 'true'
         id: automation
         env:
           APP_CLIENT_ID: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
@@ -186,7 +238,7 @@ jobs:
         if: steps.automation.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.build.outputs.tag }}
           APP_REPO: trooperthorn/ha_app_music_assistant
         shell: bash
         run: |

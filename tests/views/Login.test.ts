@@ -893,6 +893,36 @@ describe("connection state changes", () => {
   });
 });
 
+describe("saved token binding", () => {
+  const ownRemoteId = "ABCDEFGH1234512345ABCDEFGH";
+  const otherRemoteId = "ZYXWVUTS9876598765ZYXWVUTS";
+
+  beforeEach(() => {
+    localStorage.setItem("ma_access_token", "admin-token");
+    localStorage.setItem("ma_access_token_connection", `remote:${ownRemoteId}`);
+  });
+
+  it("does not send the saved token to a Remote ID named by a link", async () => {
+    setLocation(`?remote=1&remote_id=${otherRemoteId}`);
+
+    mountLogin();
+    await flushPromises();
+
+    expect(mocks.connectRemote).toHaveBeenCalledWith(otherRemoteId);
+    expect(mocks.authenticateWithToken).not.toHaveBeenCalled();
+    expect(localStorage.getItem("ma_access_token")).toBe("admin-token");
+  });
+
+  it("signs in again on the Remote ID the token belongs to", async () => {
+    setLocation(`?remote=1&remote_id=${ownRemoteId}`);
+
+    mountLogin();
+    await flushPromises();
+
+    expect(mocks.authenticateWithToken).toHaveBeenCalledWith("admin-token");
+  });
+});
+
 describe("Home Assistant sign in", () => {
   const remoteId = "ABCDEFGH1234512345ABCDEFGH";
 

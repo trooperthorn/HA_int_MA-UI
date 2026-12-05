@@ -113,9 +113,9 @@
             </div>
             <a
               class="text-primary text-sm hover:underline"
-              :href="step.url || '#'"
+              :href="isWebUrl(step.url) ? step.url : '#'"
               target="_blank"
-              rel="noopener"
+              rel="noopener noreferrer"
               >{{ $t("settings.setup_flow.external_fallback") }}</a
             >
           </div>
@@ -294,6 +294,7 @@
 
 <script setup lang="ts">
 import MarkdownText from "@/components/MarkdownText.vue";
+import { isWebUrl, openWebUrl } from "@/helpers/utils";
 import ProviderIcon from "@/components/ProviderIcon.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -697,22 +698,13 @@ const externalHost = computed(() => {
 });
 
 function openExternal() {
-  if (!step.value?.url) return;
-  // iOS-safe: perform a programmatic anchor click within this user gesture
-  // instead of window.open (which mobile browsers may block).
-  const a = document.createElement("a");
-  a.setAttribute("href", step.value.url);
-  a.setAttribute("target", "_blank");
-  a.setAttribute("rel", "noopener");
-  a.click();
+  // iOS-safe: openWebUrl clicks an anchor within this user gesture instead of
+  // calling window.open (which mobile browsers may block).
+  openWebUrl(step.value?.url);
 }
 
 function openLink(url: string) {
-  const a = document.createElement("a");
-  a.setAttribute("href", url);
-  a.setAttribute("target", "_blank");
-  a.setAttribute("rel", "noopener");
-  a.click();
+  openWebUrl(url);
 }
 
 function openInstanceSettings() {

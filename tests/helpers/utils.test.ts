@@ -8,6 +8,7 @@ import {
   kebabize,
   numberRange,
   openLinkInNewTab,
+  openWebUrl,
   paletteFromServer,
   rgbToHex,
   sleep,
@@ -182,7 +183,41 @@ describe("openLinkInNewTab", () => {
       "https://beta.music-assistant.io/docs",
     );
     expect(anchors[0].getAttribute("target")).toBe("_blank");
-    expect(anchors[0].getAttribute("rel")).toBe("noopener");
+    expect(anchors[0].getAttribute("rel")).toBe("noopener noreferrer");
+  });
+});
+
+describe("openWebUrl", () => {
+  it.each([
+    "javascript:alert(document.domain)",
+    "JAVASCRIPT:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "file:///etc/passwd",
+    "not a url",
+    "",
+    null,
+    undefined,
+  ])("refuses %s", (url) => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    openWebUrl(url);
+
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("opens an https URL", () => {
+    const anchors: HTMLAnchorElement[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      anchors.push(this);
+    });
+
+    openWebUrl("https://example.com/item/1");
+
+    expect(anchors[0].getAttribute("href")).toBe("https://example.com/item/1");
   });
 });
 

@@ -141,7 +141,7 @@ import ListItem from "@/components/ListItem.vue";
 import ProviderIcon from "@/components/ProviderIcon.vue";
 import { iconHiRes } from "@/components/QualityDetailsBtn.vue";
 import Toolbar from "@/components/Toolbar.vue";
-import { copyToClipboard } from "@/helpers/utils";
+import { copyToClipboard, openLinkInNewTab } from "@/helpers/utils";
 import { api } from "@/plugins/api";
 import {
   MediaType,
@@ -164,10 +164,6 @@ const props = defineProps<Props>();
 const { t } = useI18n();
 const expanded = ref(false);
 const mappingSearchInProgress = ref(false);
-
-const openLinkInNewTab = function (url: string) {
-  window.open(url, "_blank");
-};
 
 const demoPlayer = reactive<{ [item_id: string]: HTMLAudioElement }>({});
 
