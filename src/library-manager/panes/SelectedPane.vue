@@ -125,7 +125,7 @@ import {
   handleMenuBtnClick,
   handlePlayBtnClick,
 } from "@/helpers/media_item_actions";
-import { getImageThumbForItem } from "@/helpers/utils";
+import { getImageThumbForItem, openWebUrl } from "@/helpers/utils";
 import { api } from "@/plugins/api";
 import {
   MediaType,
@@ -262,7 +262,7 @@ function openSourceMenu(event: MouseEvent, mapping: ProviderMapping) {
       disabled: !folder && !mapping.url,
       action: () => {
         if (folder) emit("openFolder", folder, mapping.provider_instance);
-        else if (mapping.url) window.open(mapping.url, "_blank", "noopener");
+        else openWebUrl(mapping.url);
       },
     },
     {

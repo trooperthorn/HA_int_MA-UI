@@ -113,7 +113,7 @@ describe("openActionResultUrl", () => {
     expect(click).toHaveBeenCalledTimes(1);
     expect(anchors[0].getAttribute("href")).toBe("https://example.com/mcp");
     expect(anchors[0].getAttribute("target")).toBe("_blank");
-    expect(anchors[0].getAttribute("rel")).toBe("noopener");
+    expect(anchors[0].getAttribute("rel")).toBe("noopener noreferrer");
     // the anchor is detached again once clicked
     expect(anchors[0].isConnected).toBe(false);
   });

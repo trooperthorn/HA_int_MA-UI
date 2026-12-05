@@ -178,6 +178,7 @@ import {
   VALUELESS_ENTRY_TYPES,
 } from "@/helpers/config_entry_ui";
 import MarkdownText from "@/components/MarkdownText.vue";
+import { openWebUrl } from "@/helpers/utils";
 import { Button } from "@/components/ui/button";
 import {
   ConfigEntryType,
@@ -403,11 +404,7 @@ const onEntryValueSet = function (
 };
 
 const openLink = function (url: string) {
-  // window.open(url, "_blank");
-  const a = document.createElement("a");
-  a.setAttribute("href", url);
-  a.setAttribute("target", "_blank");
-  a.click();
+  openWebUrl(url);
 };
 
 const onEntryAction = function (entry: ConfigEntryUI) {
