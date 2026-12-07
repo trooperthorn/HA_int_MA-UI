@@ -4,6 +4,10 @@ allowBuilds:
   esbuild: true
   vue-demi: true
 
+# Skip versions published less than a day ago, so a hijacked release has
+# time to be caught before it reaches a build (minutes).
+minimumReleaseAge: 1440
+
 minimumReleaseAgeExclude:
   - '@sendspin/sendspin-js@5.0.0'
 
@@ -34,8 +38,12 @@ overrides:
   # @intlify/unplugin-vue-i18n and @intlify/bundle-utils resolve through their
   # own "~11.4.2" ranges. message-compiler pins shared exactly, so both move
   # together. Bounded to 11.4.x, the range those parents declare.
-  "@intlify/shared@>=11.1.10 <11.4.14": ">=11.4.14 <11.5"
-  "@intlify/message-compiler@>=11.1.10 <11.4.14": ">=11.4.14 <11.5"
+  "@intlify/shared@>=11.1.10 <11.4.22": ">=11.4.22 <11.5"
+  "@intlify/message-compiler@>=11.1.10 <11.4.22": ">=11.4.22 <11.5"
+  "@intlify/core-base@>=11.1.10 <11.4.22": ">=11.4.22 <11.5"
+  "cross-spawn@>=7.0.0 <7.1.1": ">=7.1.1 <8"
+  "terser@>=5.0.0 <5.51.3": ">=5.51.3 <6"
+  "minimatch@>=11.0.6 <11.0.10": ">=11.0.10 <12"
   #
   # esbuild (dev server arbitrary file read on Windows, >=0.27.3 <0.28.1) is
   # deliberately not here. It is a *peer* of vite, so an override rewrites the

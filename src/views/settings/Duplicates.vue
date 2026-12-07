@@ -554,7 +554,7 @@ import { api } from "@/plugins/api";
 import { MediaType, type TrashEntry } from "@/plugins/api/interfaces";
 import { $t } from "@/plugins/i18n";
 import { Copy as CopyIcon, Download, RefreshCw, Trash2 } from "@lucide/vue";
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, shallowRef } from "vue";
 import { toast } from "vue-sonner";
 import SettingsHeaderCard from "./SettingsHeaderCard.vue";
 
@@ -564,8 +564,10 @@ const SHOW_STEP = 100;
 const scanning = ref(false);
 const scanned = ref(0);
 const scannedAt = ref<number | null>(null);
-const groups = ref<DuplicateGroup[]>([]);
-const cues = ref<CueRow[]>([]);
+// Replaced wholesale on each load and never edited in place, so skip deep
+// reactivity over what can be thousands of rows.
+const groups = shallowRef<DuplicateGroup[]>([]);
+const cues = shallowRef<CueRow[]>([]);
 const kindFilter = ref<"all" | GroupKind>("all");
 const sourceFilter = ref("");
 const lossyOnly = ref(false);

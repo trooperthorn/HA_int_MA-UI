@@ -50,7 +50,7 @@ export const getExternalLinkUrl = (url?: string | null) => {
 
 export const openLinkInNewTab = function (url: string) {
   const target = getExternalLinkUrl(url);
-  if (target) openWebUrlOnce(target);
+  if (target) openWebUrl(target);
 };
 
 export const openActionUrlEntries = (entries: ConfigEntry[]): ConfigEntry[] => {
@@ -59,24 +59,31 @@ export const openActionUrlEntries = (entries: ConfigEntry[]): ConfigEntry[] => {
   for (const entry of entries) {
     if (entry.type !== ConfigEntryType.URL) continue;
     const target = entry.value ?? entry.default_value;
-    if (typeof target === "string") openWebUrlOnce(target);
+    if (typeof target === "string") openWebUrl(target);
   }
   return entries.filter((e) => e.type !== ConfigEntryType.URL);
 };
 
 export const openActionResultUrl = (url?: string | null) => {
   // Open the url of a config action result (one-shot).
-  if (url) openWebUrlOnce(url);
+  if (url) openWebUrl(url);
 };
 
-const openWebUrlOnce = (url: string) => {
+/**
+ * Open a server- or provider-supplied URL in a new tab.
+ *
+ * Only http(s) URLs are opened: anything else (javascript:, data:, file:)
+ * would run or load in this origin's context. Every external link the server
+ * or a provider hands us goes through here or getExternalLinkUrl().
+ */
+export const openWebUrl = (url: string | null | undefined) => {
   // Open via an anchor click, which browsers treat more leniently than
   // window.open when the triggering user gesture has just expired.
   if (!isWebUrl(url)) return;
   const a = document.createElement("a");
   a.setAttribute("href", url);
   a.setAttribute("target", "_blank");
-  a.setAttribute("rel", "noopener");
+  a.setAttribute("rel", "noopener noreferrer");
   document.body.appendChild(a);
   a.click();
   a.remove();

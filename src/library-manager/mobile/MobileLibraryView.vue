@@ -155,7 +155,14 @@ import {
   Search,
   SlidersHorizontal,
 } from "@lucide/vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import MediaItemThumb from "@/components/MediaItemThumb.vue";
@@ -269,7 +276,9 @@ const picked = ref<Kind | undefined>(undefined);
 const sort = computed<Sort>(() => preference.value.sort ?? "recents");
 const layout = computed<Layout>(() => preference.value.layout ?? "list");
 const loading = ref(false);
-const items = ref<LibraryItem[]>([]);
+// Replaced wholesale on each load and never edited in place, so skip deep
+// reactivity over what can be thousands of rows.
+const items = shallowRef<LibraryItem[]>([]);
 // kinds the current source turned out to hold nothing of
 const emptyKinds = ref(new Set<Kind>());
 

@@ -42,6 +42,9 @@ concurrency:
 jobs:
   build-and-publish:
     name: Build and Publish
+    # Upstream-only: needs upstream's PyPI, bot and Lokalise secrets. Kept
+    # from running here so adding a secret can't start unreviewed publishes.
+    if: github.repository == 'music-assistant/frontend'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ inputs.version }}
