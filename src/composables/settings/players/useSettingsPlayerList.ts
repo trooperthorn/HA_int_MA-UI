@@ -16,8 +16,10 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 const HIDE_UNAVAILABLE_PREFERENCE = "settings.players.hideUnavailable";
 
+// a speaker of the household can be a Sendspin player as well, so the provider
+// does not tell the browser and app players apart; the server marks those private
 const isWebAudioPlayer = (config: PlayerConfig) =>
-  config.provider === "sendspin";
+  api.players[config.player_id]?.private === true;
 
 /**
  * The player configs of the players settings list, kept in sync with the

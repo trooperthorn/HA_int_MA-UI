@@ -312,14 +312,12 @@ const { activeSource, canRestartSource } = useActiveSource(
 );
 
 const playerQueue = computed(() => resolvePlayerQueue(props.player));
-const castReceiverState = computed(() =>
-  getCastReceiverState(props.player, api.players),
-);
+const castReceiverState = computed(() => getCastReceiverState(props.player));
 const castStatusKey = computed(() => {
   if (!castReceiverState.value) return undefined;
   const failure =
     castReceiverState.value === "error"
-      ? getCastReceiverFailure(props.player, api.players)
+      ? getCastReceiverFailure(props.player)
       : undefined;
   return `player_select.cast_receiver_${failure ?? castReceiverState.value}`;
 });

@@ -515,6 +515,9 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         order,
         direction,
         provider,
+        undefined,
+        undefined,
+        false,
       );
     case "podcasts":
       return api.getLibraryPodcasts(
@@ -525,6 +528,9 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         order,
         direction,
         provider,
+        undefined,
+        undefined,
+        false,
       );
     case "audiobooks":
       return api.getLibraryAudiobooks(
@@ -535,6 +541,10 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         order,
         direction,
         provider,
+        undefined,
+        undefined,
+        undefined,
+        false,
       ) as Promise<LibraryItem[]>;
     case "albums":
       return api.getLibraryAlbums(
@@ -546,6 +556,9 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         direction,
         undefined,
         provider,
+        undefined,
+        undefined,
+        false,
       );
     case "artists":
       return api.getLibraryArtists(
@@ -557,6 +570,10 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         direction,
         true,
         provider,
+        undefined,
+        undefined,
+        undefined,
+        false,
       );
   }
 }

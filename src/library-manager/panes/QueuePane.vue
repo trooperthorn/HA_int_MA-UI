@@ -206,6 +206,7 @@ import { QueueOption } from "@/plugins/api/interfaces";
 import { store } from "@/plugins/store";
 import type { GridItem } from "../columns";
 import { ensurePlayer } from "../playerGate";
+import { playRequest } from "../playRequest";
 
 const props = defineProps<{
   visible: boolean;
@@ -275,7 +276,7 @@ function clearQueue() {
 async function addSelection() {
   const items = props.selection ?? [];
   if (!items.length || !(await ensurePlayer())) return;
-  await api.playMedia(items, QueueOption.ADD);
+  await api.playMedia(playRequest(items), QueueOption.ADD);
 }
 
 // ---- keyboard: walk the rows, play one, drop one -----------------------------

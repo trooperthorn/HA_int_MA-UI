@@ -155,7 +155,7 @@ describe("SelectedPane", () => {
       undefined,
     );
     await click(wrapper, "add_to_queue");
-    expect(mocks.playMedia).toHaveBeenCalledWith([song], QueueOption.ADD);
+    expect(mocks.playMedia).toHaveBeenCalledWith([song.uri], QueueOption.ADD);
     await click(wrapper, "favorite");
     expect(mocks.addItemToFavorites).toHaveBeenCalledWith(song);
     expect(mocks.removeItemFromFavorites).not.toHaveBeenCalled();
@@ -304,7 +304,7 @@ describe("SelectedPane", () => {
 
     await click(wrapper, "play_next");
     expect(mocks.playMedia).toHaveBeenCalledWith(
-      [song, other],
+      [song.uri, other.uri],
       QueueOption.NEXT,
     );
   });

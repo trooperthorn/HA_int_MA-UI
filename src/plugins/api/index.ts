@@ -578,6 +578,7 @@ export class MusicAssistantApi {
     provider?: string | string[],
     genre?: number | number[],
     random_seed?: number,
+    summary?: boolean,
   ): Promise<Track[]> {
     return this.sendCommand("music/tracks/library_items", {
       favorite,
@@ -589,6 +590,7 @@ export class MusicAssistantApi {
       provider,
       genre,
       ...(random_seed === undefined ? {} : { random_seed }),
+      ...(summary === undefined ? {} : { summary }),
     });
   }
 
@@ -789,6 +791,7 @@ export class MusicAssistantApi {
     genre?: number | number[],
     artist_type?: ArtistType,
     random_seed?: number,
+    summary?: boolean,
   ): Promise<Artist[]> {
     return this.sendCommand("music/artists/library_items", {
       favorite,
@@ -802,6 +805,7 @@ export class MusicAssistantApi {
       genre,
       artist_type,
       ...(random_seed === undefined ? {} : { random_seed }),
+      ...(summary === undefined ? {} : { summary }),
     });
   }
 
@@ -1100,6 +1104,7 @@ export class MusicAssistantApi {
     provider?: string | string[],
     genre?: number | number[],
     random_seed?: number,
+    summary?: boolean,
   ): Promise<Album[]> {
     return this.sendCommand("music/albums/library_items", {
       favorite,
@@ -1112,6 +1117,7 @@ export class MusicAssistantApi {
       provider,
       genre,
       ...(random_seed === undefined ? {} : { random_seed }),
+      ...(summary === undefined ? {} : { summary }),
     });
   }
 
@@ -1190,6 +1196,7 @@ export class MusicAssistantApi {
     provider?: string | string[],
     genre?: number | number[],
     random_seed?: number,
+    summary?: boolean,
   ): Promise<Playlist[]> {
     return this.sendCommand("music/playlists/library_items", {
       favorite,
@@ -1201,6 +1208,7 @@ export class MusicAssistantApi {
       provider,
       genre,
       ...(random_seed === undefined ? {} : { random_seed }),
+      ...(summary === undefined ? {} : { summary }),
     });
   }
 
@@ -1540,6 +1548,7 @@ export class MusicAssistantApi {
     genre?: number | number[],
     collapse_collections?: boolean,
     random_seed?: number,
+    summary?: boolean,
   ): Promise<(Audiobook | MediaCollection<Audiobook>)[]> {
     return this.sendCommand("music/audiobooks/library_items", {
       favorite,
@@ -1552,6 +1561,7 @@ export class MusicAssistantApi {
       genre,
       collapse_collections,
       ...(random_seed === undefined ? {} : { random_seed }),
+      ...(summary === undefined ? {} : { summary }),
     });
   }
 
@@ -1682,6 +1692,7 @@ export class MusicAssistantApi {
     provider?: string | string[],
     genre?: number | number[],
     random_seed?: number,
+    summary?: boolean,
   ): Promise<Podcast[]> {
     return this.sendCommand("music/podcasts/library_items", {
       favorite,
@@ -1693,6 +1704,7 @@ export class MusicAssistantApi {
       provider,
       genre,
       ...(random_seed === undefined ? {} : { random_seed }),
+      ...(summary === undefined ? {} : { summary }),
     });
   }
 
@@ -1979,11 +1991,12 @@ export class MusicAssistantApi {
     });
   }
 
-  public getItemByUri(uri: string): Promise<MediaItemType> {
+  public getItemByUri(
+    uri: string,
+    options?: CommandOptions,
+  ): Promise<MediaItemType> {
     // Get single music item providing a mediaitem uri.
-    return this.sendCommand("music/item_by_uri", {
-      uri,
-    });
+    return this.sendCommand("music/item_by_uri", { uri }, options);
   }
 
   public refreshItem(
@@ -3072,9 +3085,8 @@ export class MusicAssistantApi {
   public playMedia(
     media:
       | MediaItemTypeOrItemMapping
-      | MediaItemTypeOrItemMapping[]
       | string
-      | string[],
+      | Array<MediaItemTypeOrItemMapping | string>,
     option?: QueueOption,
     options: PlayMediaOptions = {},
   ): Promise<void> {

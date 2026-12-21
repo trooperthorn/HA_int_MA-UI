@@ -53,6 +53,9 @@ export interface LibrarySource {
     item_id: string,
     provider: string,
     force_refresh?: boolean,
+    favorite?: boolean,
+    search?: string,
+    limit?: number,
   ): Promise<Track[]>;
 }
 
@@ -431,7 +434,15 @@ export async function loadLibrary(
       try {
         playlistTracks.set(
           playlist.uri,
-          await api.getPlaylistTracks(playlist.item_id, playlist.provider),
+          // limit 0: every track, the server stops at 500 without it
+          await api.getPlaylistTracks(
+            playlist.item_id,
+            playlist.provider,
+            undefined,
+            undefined,
+            undefined,
+            0,
+          ),
         );
       } catch {
         playlistTracks.set(playlist.uri, []);

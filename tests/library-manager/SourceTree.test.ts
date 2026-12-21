@@ -411,7 +411,13 @@ describe("SourceTree", () => {
     expect(text).toContain("Spotify 120");
     expect(text).toContain("Filesystem 380");
 
-    expect(mocks.browse).toHaveBeenCalledWith(undefined, "p1");
+    expect(mocks.browse).toHaveBeenCalledWith(
+      undefined,
+      "p1",
+      undefined,
+      undefined,
+      0,
+    );
     expect(rowLabels(wrapper)).toContain("Spotify");
     expect(rowLabels(wrapper)).toContain("Filesystem");
   });
@@ -428,7 +434,10 @@ describe("SourceTree", () => {
 
     const labels = rowLabels(wrapper);
     expect(labels).not.toContain("..");
-    expect(mocks.browse).toHaveBeenCalledWith("spotify--1://", "p1");
+    // every browse of the tree asks for all entries; the server stops at 500
+    expect(mocks.browse.mock.calls.map((call) => call[4])).toEqual(
+      mocks.browse.mock.calls.map(() => 0),
+    );
 
     await spotify.find(".source-tree__chevron").trigger("click");
     await spotify.find(".source-tree__chevron").trigger("click");

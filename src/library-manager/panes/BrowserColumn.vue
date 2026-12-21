@@ -102,6 +102,7 @@ import { $t } from "@/plugins/i18n";
 import { store } from "@/plugins/store";
 import { browseTrackContext } from "../composables/useBrowseTrackOrder";
 import type { GridItem } from "../columns";
+import { playRequest } from "../playRequest";
 
 const ROW_HEIGHT = 24;
 
@@ -263,7 +264,7 @@ async function playOrderedTracks(
   }
   forceAutoplayIfConfigured();
   try {
-    await api.playMedia(ordered, QueueOption.PLAY);
+    await api.playMedia(playRequest(ordered), QueueOption.PLAY);
   } catch (error) {
     console.error("Play action failed:", error);
     toast.error($t("play_failed"));

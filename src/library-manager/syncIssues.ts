@@ -1,14 +1,16 @@
-// The sync tasks keep a log of every file the import could not file
-// properly (a missing album artist tag, a CUE sheet without its audio, an
-// invalid MusicBrainz id). This turns those logs into rows the manager can
-// list under "Sync issues", one folder per kind of failure, so the files can
-// be fixed instead of read out of a log download.
+// The sync tasks keep a log of what the import could not file properly (a CUE
+// sheet without its audio, an invalid MusicBrainz id, a missing album artist
+// tag). This turns those logs into rows the manager can list under "Sync
+// issues", one folder per kind of failure, so the files can be fixed instead
+// of read out of a log download. A missing tag is logged for the first file of
+// a folder only, so that row is the folder and not the file.
 import { runWithConcurrency } from "@/helpers/concurrency";
 import { api } from "@/plugins/api";
 import {
   MediaType,
   type AudioFormat,
   type BackgroundTask,
+  type BrowseFolder,
   type Track,
 } from "@/plugins/api/interfaces";
 import type { GridItem } from "./columns";
@@ -29,7 +31,7 @@ export interface SyncIssue {
   // the tag for a missing-tag issue
   detail?: string;
   // the file, relative to the provider root (its item id for filesystem
-  // providers)
+  // providers); the folder for a missing-tag issue
   path: string;
   message: string;
   // how many log lines were merged into this one (a CUE sheet skips a line
@@ -56,6 +58,8 @@ const MUSICBRAINZ = /^Ignoring invalid MusicBrainz identifier '[^']*' in (.+)$/;
 const FAILED = /^Failed to process (.+?): (.+)$/;
 const CUE_AUDIO_MISSING = /^Audio file not found for CUE sheet/i;
 
+const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
+
 const metadataString = (task: BackgroundTask, key: string) => {
   const value = task.metadata[key];
   return typeof value === "string" ? value : "";
@@ -70,7 +74,7 @@ function parseMessage(
     return {
       kind: "missing_tag",
       detail: tag,
-      path: match[1],
+      path: folderOf(match[1]),
       type: `missing_tag:${tag}`,
     };
   }
@@ -103,7 +107,7 @@ function parseMessage(
   return undefined;
 }
 
-/** Every issue the music sync tasks logged, in log order, merged per file. */
+/** Every issue the music sync tasks logged, in log order, merged per path. */
 export function collectSyncIssues(tasks: BackgroundTask[]): SyncIssue[] {
   const issues: SyncIssue[] = [];
   const seen = new Map<string, SyncIssue>();
@@ -223,17 +227,37 @@ function placeholderRow(issue: SyncIssue): Track {
   };
 }
 
+// opens in the grid like any other folder, which lists the files to check
+function folderRow(issue: SyncIssue): BrowseFolder {
+  return {
+    item_id: issue.path,
+    provider: issue.providerInstance,
+    // the whole path, as many albums share a folder name ("CD1")
+    name: issue.path || issue.providerName,
+    version: "",
+    uri: `${issue.providerInstance}://${MediaType.FOLDER}/${issue.path}`,
+    external_ids: [],
+    is_playable: true,
+    media_type: MediaType.FOLDER,
+    path: `${issue.providerInstance}://${issue.path}`,
+    image: null,
+  };
+}
+
 /**
- * Rows for the issues: the library's track for every audio file it holds
- * (looked up by path on its provider), a placeholder for anything else. The
- * issue rides along on the row for the grid's Issue column.
+ * Rows for the issues: the folder of a missing tag, the library's track for
+ * every audio file it holds (looked up by path on its provider), a placeholder
+ * for anything else. The issue rides along on the row for the grid's Issue
+ * column.
  */
 export async function loadSyncIssueRows(
   issues: SyncIssue[],
 ): Promise<GridItem[]> {
   return runWithConcurrency(issues, async (issue) => {
-    let row: Track | undefined;
-    if (AUDIO_FILE.test(issue.path) && issue.providerInstance) {
+    let row: Track | BrowseFolder | undefined;
+    if (issue.kind === "missing_tag") {
+      row = folderRow(issue);
+    } else if (AUDIO_FILE.test(issue.path) && issue.providerInstance) {
       try {
         row = await api.getTrack(issue.path, issue.providerInstance);
       } catch {

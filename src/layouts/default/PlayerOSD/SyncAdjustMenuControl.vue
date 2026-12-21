@@ -136,6 +136,7 @@ import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import {
   getAudioDelayConfig,
+  outputConfigKey,
   SENDSPIN_DELAY_KEY,
   suggestCalibratedDelay,
 } from "@/helpers/sync_adjust";
@@ -146,13 +147,20 @@ import { Timer } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import { toast } from "vue-sonner";
 
-const props = defineProps<{ playerId: string; provider: string }>();
+const props = defineProps<{
+  playerId: string;
+  protocolId?: string;
+  provider: string;
+}>();
 const config = computed(() => {
   const result = getAudioDelayConfig({ provider: props.provider });
   if (!result)
     throw new Error("Audio delay is not available for this provider");
   return result;
 });
+const configKey = computed(() =>
+  outputConfigKey(config.value.key, props.protocolId),
+);
 
 const draft = ref(0);
 const saved = ref(0);
@@ -169,9 +177,6 @@ const referencePlayers = computed(() =>
     .filter(
       (player) =>
         player.player_id !== props.playerId &&
-        !player.output_protocols?.some(
-          (protocol) => protocol.output_protocol_id === props.playerId,
-        ) &&
         player.available &&
         player.enabled &&
         !player.hide_in_ui &&
@@ -232,7 +237,7 @@ onMounted(async () => {
     let defaultValue = 0;
     if (config.value.requiresCapability) {
       const entries = await api.getPlayerConfigEntries(props.playerId);
-      const entry = entries.find((item) => item.key === config.value.key);
+      const entry = entries.find((item) => item.key === configKey.value);
       if (!entry) {
         statusMessage.value = "player_select.sync_adjust_unavailable";
         return;
@@ -241,7 +246,7 @@ onMounted(async () => {
     }
     const value = await api.getPlayerConfigValue(
       props.playerId,
-      config.value.key,
+      configKey.value,
     );
     const numericValue = Number(value ?? defaultValue);
     if (!Number.isFinite(numericValue)) throw new Error("Invalid audio delay");
@@ -274,7 +279,7 @@ async function save(value: number): Promise<boolean> {
   if (value === saved.value) return true;
   saving.value = true;
   try {
-    await api.savePlayerConfig(props.playerId, { [config.value.key]: value });
+    await api.savePlayerConfig(props.playerId, { [configKey.value]: value });
     saved.value = value;
     return true;
   } catch (error) {

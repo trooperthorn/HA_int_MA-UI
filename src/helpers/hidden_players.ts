@@ -3,15 +3,24 @@
 // server-side per-user player filter: that filter is an allow-list, so a hide
 // expressed through it would also hide every player added later.
 import { setUserPreference } from "@/composables/userPreferences";
+import { resolvePlayer } from "@/helpers/players";
 import { store } from "@/plugins/store";
 import { computed } from "vue";
 
 export const HIDDEN_PLAYERS_PREFERENCE_KEY = "playerSelect.hiddenPlayers";
 
+// a player that was merged into another one is gone, so its id hides nothing.
+// The player it was merged into stays visible: the user never hid that one.
+const isMergedAway = (playerId: string): boolean =>
+  (resolvePlayer(playerId)?.player_id ?? playerId) !== playerId;
+
 const readHiddenPlayerIds = (): string[] => {
   const value = store.currentUser?.preferences?.[HIDDEN_PLAYERS_PREFERENCE_KEY];
   return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
+    ? value.filter(
+        (entry): entry is string =>
+          typeof entry === "string" && !isMergedAway(entry),
+      )
     : [];
 };
 

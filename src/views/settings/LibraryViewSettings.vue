@@ -111,28 +111,11 @@
             {{ $t("settings.library_view.double_click") }}
           </h3>
           <label class="library-view-settings__field">
-            <span>{{ $t("settings.library_view.click_track") }}</span>
-            <select
-              class="library-view-settings__select"
-              :value="clickAction"
-              :disabled="!isAdmin || savingClick"
-              data-testid="click-action"
-              @change="saveClickAction($event)"
-            >
-              <option value="browse">
-                {{ $t("settings.library_view.click_browse") }}
-              </option>
-              <option value="play">
-                {{ $t("settings.library_view.click_play") }}
-              </option>
-            </select>
-          </label>
-          <label class="library-view-settings__field">
             <span>{{ $t("settings.library_view.play_album_track") }}</span>
             <select
               class="library-view-settings__select"
               :value="playAction"
-              :disabled="!isAdmin || savingClick"
+              :disabled="!isAdmin || savingPlay"
               data-testid="play-action"
               @change="savePlayAction($event)"
             >
@@ -176,7 +159,6 @@ import SettingsHeaderCard from "./SettingsHeaderCard.vue";
 const DENSITIES: GridDensity[] = ["compact", "comfortable", "thumbnails"];
 
 const QUEUE_DOMAIN = "player_queues";
-const CLICK_ACTION_KEY = "default_click_action_track";
 const PLAY_ACTION_KEY = "default_play_action_album_track";
 
 const {
@@ -203,47 +185,35 @@ async function resetAll() {
   await resetPanes();
 }
 
-// ---- click behaviour: core config of the queue controller ---------------------
+// ---- play behaviour: core config of the queue controller ----------------------
 
 // writes core config of the queue controller, so it takes the same scope
 // upstream gives the system settings section
 const isAdmin = computed(() => authManager.hasScope(Scope.CONFIG_CORE_WRITE));
-const clickAction = ref("browse");
 const playAction = ref("play_from_here");
-const savingClick = ref(false);
+const savingPlay = ref(false);
 
 onMounted(async () => {
   try {
-    const [click, play] = await Promise.all([
-      api.getCoreConfigValue(QUEUE_DOMAIN, CLICK_ACTION_KEY),
-      api.getCoreConfigValue(QUEUE_DOMAIN, PLAY_ACTION_KEY),
-    ]);
-    if (typeof click === "string") clickAction.value = click;
+    const play = await api.getCoreConfigValue(QUEUE_DOMAIN, PLAY_ACTION_KEY);
     if (typeof play === "string") playAction.value = play;
   } catch (err) {
-    console.error("[LibraryViewSettings] click settings unavailable", err);
+    console.error("[LibraryViewSettings] play setting unavailable", err);
   }
 });
 
-async function saveQueueSetting(key: string, value: string) {
-  savingClick.value = true;
+async function savePlayAction(event: Event) {
+  playAction.value = (event.target as HTMLSelectElement).value;
+  savingPlay.value = true;
   try {
-    await api.saveCoreConfig(QUEUE_DOMAIN, { [key]: value });
+    await api.saveCoreConfig(QUEUE_DOMAIN, {
+      [PLAY_ACTION_KEY]: playAction.value,
+    });
   } catch (err) {
     toast.error(err instanceof Error ? err.message : String(err));
   } finally {
-    savingClick.value = false;
+    savingPlay.value = false;
   }
-}
-
-function saveClickAction(event: Event) {
-  clickAction.value = (event.target as HTMLSelectElement).value;
-  void saveQueueSetting(CLICK_ACTION_KEY, clickAction.value);
-}
-
-function savePlayAction(event: Event) {
-  playAction.value = (event.target as HTMLSelectElement).value;
-  void saveQueueSetting(PLAY_ACTION_KEY, playAction.value);
 }
 </script>
 

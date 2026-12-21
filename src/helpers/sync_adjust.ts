@@ -7,6 +7,10 @@ export const SYNC_ADJUST_MIN = -500;
 export const SYNC_ADJUST_MAX = 500;
 export const SENDSPIN_DELAY_KEY = "sendspin_static_delay";
 
+/** The key a player's config holds the setting of one of its outputs under. */
+export const outputConfigKey = (key: string, protocolId?: string): string =>
+  protocolId ? `${protocolId}||protocol||${key}` : key;
+
 export interface AudioDelayConfig {
   key: string;
   min: number;
@@ -18,6 +22,8 @@ export interface AudioDelayConfig {
 
 export interface AudioDelayTarget {
   playerId: string;
+  // set when the setting belongs to another output than the player's native one
+  protocolId?: string;
   provider: string;
   name: string;
 }
@@ -69,50 +75,35 @@ export const getAudioDelayConfig = (
   return undefined;
 };
 
-export const supportsSyncAdjust = (
-  player: Pick<Player, "provider">,
-): boolean => {
-  return getAudioDelayConfig(player) !== undefined;
-};
-
-/** Return the real protocol players that own the delay setting.
+/** Return the outputs of a player that own a delay setting.
  *
- * A universal player only delegates playback. In particular, Sendspin over
- * AirPlay uses the AirPlay bridge's signed sync_adjust. Cast has a separate
- * Sendspin receiver delay, saved on its derived Sendspin player.
+ * Sendspin over AirPlay uses the AirPlay output's signed sync_adjust. Cast has
+ * a separate Sendspin receiver delay, saved on its derived Sendspin output.
  */
 export const getAudioDelayTargets = (
-  player: Pick<Player, "player_id" | "provider" | "output_protocols">,
+  player: Pick<Player, "player_id" | "output_protocols">,
 ): AudioDelayTarget[] => {
-  if (supportsSyncAdjust(player)) {
-    return [
-      { playerId: player.player_id, provider: player.provider, name: "" },
-    ];
-  }
   const targets: AudioDelayTarget[] = [];
   const protocols = player.output_protocols ?? [];
   const byId = new Map(
     protocols.map((item) => [item.output_protocol_id, item]),
   );
   for (const protocol of protocols) {
-    if (protocol.output_protocol_id === "native") continue;
-    if (protocol.derived_from) {
-      const base = byId.get(protocol.derived_from);
-      if (
-        protocol.protocol_domain !== "sendspin" ||
-        base?.protocol_domain !== "chromecast"
-      )
-        continue;
-      // Universal players can advertise a possible Sendspin-over-Cast route
-      // while its experimental receiver is disabled. Only an actual derived
-      // player has a config endpoint for the delay control.
-      if (!api.players[protocol.output_protocol_id]) continue;
-    }
+    // The server only lists the settings of an output that is there. That also
+    // leaves out a Sendspin-over-Cast route whose receiver is not enabled.
+    if (!protocol.available) continue;
+    if (
+      protocol.derived_from &&
+      (protocol.protocol_domain !== "sendspin" ||
+        byId.get(protocol.derived_from)?.protocol_domain !== "chromecast")
+    )
+      continue;
     if (!getAudioDelayConfig({ provider: protocol.protocol_domain })) continue;
     targets.push({
-      playerId: protocol.output_protocol_id,
+      playerId: player.player_id,
+      protocolId: protocol.is_native ? undefined : protocol.output_protocol_id,
       provider: protocol.protocol_domain,
-      name: protocol.name,
+      name: protocols.length > 1 ? protocol.name : "",
     });
   }
   return targets;

@@ -93,6 +93,7 @@ import {
   FLOW_PREFERENCE_KEY,
   isFlowConfigured,
   normalizeFlowConfig,
+  resolveFlowConfig,
 } from "./flowConfig";
 import FlowGraph from "./FlowGraph.vue";
 import { IDLE_LINK_COLOR, LINK_COLORS } from "./linkColors";
@@ -106,6 +107,9 @@ const { getPreference } = useUserPreferences();
 const stored = getPreference<unknown>(FLOW_PREFERENCE_KEY, undefined);
 const config = computed(() => normalizeFlowConfig(stored.value));
 const configured = computed(() => isFlowConfigured(config.value));
+// apart from config: this one changes with every player update, which must not
+// count as a new topology below
+const routing = computed(() => resolveFlowConfig(config.value));
 
 const pending = new PendingStore();
 // bumped whenever an expectation is recorded or may have expired, so the
@@ -152,7 +156,7 @@ const model = computed(() => {
   // read so the model follows the players and the pending store
   void pendingVersion.value;
   pending.reconcile(api.players, Date.now());
-  return deriveModel(api.players, config.value, pending, nowPlaying.value);
+  return deriveModel(api.players, routing.value, pending, nowPlaying.value);
 });
 
 // expectations time out on their own; while any is outstanding the model
@@ -181,7 +185,7 @@ function select(id: string) {
 
 const context = (): ActionContext => ({
   players: api.players,
-  config: config.value,
+  config: routing.value,
   pending,
 });
 
@@ -198,7 +202,7 @@ function onTap(node: GraphNode) {
     select(node.id);
     return;
   }
-  const current = config.value;
+  const current = routing.value;
   switch (node.kind) {
     case "zone": {
       const zone = current.zones.find((z) => z.player_id === node.playerId);

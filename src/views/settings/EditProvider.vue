@@ -254,7 +254,7 @@
         v-if="config.domain === 'sendspin' && config.enabled"
       />
       <SendspinSourceStatus
-        v-if="config.domain === 'sendspin_source' && config.enabled"
+        v-if="config.domain === 'sendspin' && config.enabled"
       />
     </div>
 

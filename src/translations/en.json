@@ -1439,14 +1439,11 @@
             "show_queue": "Show the Now Playing queue",
             "show_selected": "Show the selected item panel",
             "reset_panes": "Reset pane sizes",
-            "double_click": "Opening and playing tracks",
-            "click_track": "Double-clicking a track",
-            "click_browse": "Opens it",
-            "click_play": "Plays it",
+            "double_click": "Playing tracks",
             "play_album_track": "Playing a track from an album",
             "play_from_here": "Plays the album from that track onwards",
             "play_track": "Plays only that track",
-            "double_click_hint": "These are the player queue settings the whole app follows; changing them here changes them everywhere."
+            "double_click_hint": "This is the player queue setting the whole app follows; changing it here changes it everywhere. What clicking a track does is a setting of each user, on the Tap & play page of the profile."
         },
         "keyboard": {
             "title": "Keyboard",
@@ -4823,7 +4820,7 @@
         },
         "playing_here": "No player was picked, so this browser plays it.",
         "sync_issues": {
-            "missing_tag": "Missing tag: {tag}",
+            "missing_tag": "Folders with a missing tag: {tag}",
             "cue_track_skipped": "CUE sheet track skipped",
             "cue_audio_missing": "CUE sheet without its audio file",
             "invalid_musicbrainz_id": "Invalid MusicBrainz id",
@@ -4832,6 +4829,7 @@
         "filter_by_artist": "Filter by artist",
         "filter_by_album": "Filter by album",
         "filter_by_genre": "Filter by genre",
+        "genre_not_found": "The library has no genre named {0}",
         "reset_column_widths": "Reset column widths",
         "mobile": {
             "create": "Create",

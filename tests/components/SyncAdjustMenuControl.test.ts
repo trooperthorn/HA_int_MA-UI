@@ -51,18 +51,25 @@ describe("audio delay menu", () => {
       },
     };
     apiMock.getPlayerConfigEntries.mockResolvedValue([
-      { key: "sendspin_static_delay", default_value: 0 },
+      {
+        key: "kitchen-cast||protocol||sendspin_static_delay",
+        default_value: 0,
+      },
     ]);
     apiMock.getPlayerConfigValue.mockResolvedValue(250);
     const wrapper = mount(SyncAdjustMenuControl, {
-      props: { playerId: "kitchen", provider: "sendspin" },
+      props: {
+        playerId: "kitchen",
+        protocolId: "kitchen-cast",
+        provider: "sendspin",
+      },
     });
     await flushPromises();
 
     expect(apiMock.getPlayerConfigEntries).toHaveBeenCalledWith("kitchen");
     expect(apiMock.getPlayerConfigValue).toHaveBeenCalledWith(
       "kitchen",
-      "sendspin_static_delay",
+      "kitchen-cast||protocol||sendspin_static_delay",
     );
     expect(wrapper.find(".test-slider").attributes("data-min")).toBe("0");
     expect(wrapper.find(".test-slider").attributes("data-max")).toBe("5000");
@@ -79,7 +86,7 @@ describe("audio delay menu", () => {
     await plusTen!.trigger("click");
     await flushPromises();
     expect(apiMock.savePlayerConfig).toHaveBeenCalledWith("kitchen", {
-      sendspin_static_delay: 260,
+      "kitchen-cast||protocol||sendspin_static_delay": 260,
     });
   });
 

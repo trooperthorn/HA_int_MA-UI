@@ -287,18 +287,15 @@ describe("getPlayerMenuItems audio delay", () => {
     expect(items[0].label).toBe("player_select.sync_adjust_protocol");
     expect(items[0].labelArgs).toEqual(["AirPlay"]);
     expect(items[0].componentProps).toEqual({
-      playerId: "airplay-kitchen",
+      playerId: player.player_id,
+      protocolId: "airplay-kitchen",
       provider: "airplay",
     });
   });
 
-  it("offers the Cast receiver delay on its derived Sendspin player", () => {
-    api.players["sendspin-cast-kitchen"] = makePlayer({
-      player_id: "sendspin-cast-kitchen",
-      provider: "sendspin",
-    });
+  it("offers the Cast receiver delay of the Sendspin output riding on it", () => {
     const player = makePlayer({
-      provider: "universal_player",
+      provider: "chromecast",
       output_protocols: [
         {
           output_protocol_id: "cast-kitchen",
@@ -315,7 +312,7 @@ describe("getPlayerMenuItems audio delay", () => {
           is_native: false,
           protocol_domain: "sendspin",
           priority: 20,
-          available: false,
+          available: true,
           derived_from: "cast-kitchen",
         },
       ],
@@ -326,12 +323,13 @@ describe("getPlayerMenuItems audio delay", () => {
 
     expect(items).toHaveLength(1);
     expect(items[0].componentProps).toEqual({
-      playerId: "sendspin-cast-kitchen",
+      playerId: player.player_id,
+      protocolId: "sendspin-cast-kitchen",
       provider: "sendspin",
     });
   });
 
-  it("omits an advertised Cast receiver that has no registered Sendspin player", () => {
+  it("omits an advertised Cast receiver that is not enabled", () => {
     const player = makePlayer({
       provider: "universal_player",
       output_protocols: [
@@ -395,9 +393,45 @@ describe("getPlayerMenuItems audio delay", () => {
       ["Squeezelite"],
     ]);
     expect(items.map((item) => item.componentProps)).toEqual([
-      { playerId: "airplay-kitchen", provider: "airplay" },
-      { playerId: "squeezelite-kitchen", provider: "squeezelite" },
+      {
+        playerId: player.player_id,
+        protocolId: "airplay-kitchen",
+        provider: "airplay",
+      },
+      {
+        playerId: player.player_id,
+        protocolId: "squeezelite-kitchen",
+        provider: "squeezelite",
+      },
     ]);
+  });
+
+  it("uses the plain setting of a native output and no name for a single one", () => {
+    const player = makePlayer({
+      provider: "squeezelite",
+      output_protocols: [
+        {
+          output_protocol_id: "native",
+          name: "Squeezelite",
+          is_native: true,
+          protocol_domain: "squeezelite",
+          priority: 0,
+          available: true,
+          derived_from: null,
+        },
+      ],
+    });
+    const items = getPlayerMenuItems(player, undefined, {
+      context: "player",
+    }).filter((item) => item.menuId?.startsWith("audio_delay"));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].label).toBe("player_select.sync_adjust");
+    expect(items[0].componentProps).toEqual({
+      playerId: player.player_id,
+      protocolId: undefined,
+      provider: "squeezelite",
+    });
   });
 });
 

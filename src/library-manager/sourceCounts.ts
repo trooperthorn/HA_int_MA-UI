@@ -35,6 +35,10 @@ async function countSourceGenres(provider: string): Promise<number> {
       undefined,
       undefined,
       provider,
+      undefined,
+      undefined,
+      // the listing's default rows carry no genres
+      false,
     );
     for (const track of tracks) {
       for (const genre of track.metadata?.genres ?? []) names.add(genre);

@@ -460,6 +460,18 @@ describe("EditProvider", () => {
     expect(routerMock.push).toHaveBeenCalledWith({ name: "sendspin-sync" });
   });
 
+  it("shows the Sendspin input card on the Sendspin provider only", async () => {
+    const sendspin = await mountProvider(sendspinConfig());
+    expect(
+      sendspin.findComponent({ name: "SendspinSourceStatus" }).exists(),
+    ).toBe(true);
+
+    const spotify = await mountProvider(spotifyConfig(ProviderStatus.LOADED));
+    expect(
+      spotify.findComponent({ name: "SendspinSourceStatus" }).exists(),
+    ).toBe(false);
+  });
+
   it("hides the calibration link from a non-admin", async () => {
     // Calibration takes the speakers over and writes their delays, which the
     // server refuses below admin scope — so the route guard turns a non-admin

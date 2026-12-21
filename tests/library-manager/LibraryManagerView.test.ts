@@ -8,12 +8,14 @@ import {
 } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ref, shallowRef, type Ref } from "vue";
+import { track } from "../fixtures/track";
 
 const mocks = vi.hoisted(() => ({
   playMedia: vi.fn(async (_items: unknown[], _option?: unknown) => {}),
   clearUpNext: vi.fn(async () => {}),
   ensurePlayer: vi.fn(async () => true),
   loadAll: vi.fn(async () => {}),
+  getLibraryGenres: vi.fn(async (_opts: unknown): Promise<unknown[]> => []),
   toastInfo: vi.fn(),
   toastError: vi.fn(),
   filters: [] as Array<Ref<Record<string, unknown>>>,
@@ -31,7 +33,7 @@ vi.mock("@/plugins/api", () => {
     playMedia: mocks.playMedia,
     addItemToFavorites: vi.fn(async () => {}),
     removeItemFromFavorites: vi.fn(async () => {}),
-    getLibraryGenres: vi.fn(async () => []),
+    getLibraryGenres: mocks.getLibraryGenres,
     subscribe: vi.fn(() => () => {}),
   };
   return { api, default: api };
@@ -262,6 +264,40 @@ describe("LibraryManagerView replace up next", () => {
     const wrapper = mountView();
     await flushPromises();
     expect(replaceUpNextButton(wrapper).attributes("disabled")).toBeUndefined();
+  });
+});
+
+describe("LibraryManagerView filter by genre", () => {
+  const filterByGenre = async (genre: string) => {
+    const wrapper = mountView();
+    await flushPromises();
+    const menuItems = wrapper.findComponent({ name: "TrackGrid" }).vm.$attrs[
+      "menu-items"
+    ] as (rows: unknown[]) => Array<{ label: string; action: () => void }>;
+    menuItems([track({ metadata: { genres: [genre] } })])
+      .find((item) => item.label === "library_manager.filter_by_genre")!
+      .action();
+    await flushPromises();
+  };
+
+  it("finds a genre by an alias, among all that tracks have", async () => {
+    mocks.getLibraryGenres.mockResolvedValue([
+      { item_id: "4", name: "Hip-Hop/Rap", genre_aliases: ["Hip Hop"] },
+    ]);
+    await filterByGenre("hip hop");
+    // without a media type the server lists its default genres only
+    expect(mocks.getLibraryGenres).toHaveBeenCalledWith(
+      expect.objectContaining({ media_type: "track", summary: false }),
+    );
+    expect(mocks.filters[0].value.genreIds).toEqual([4]);
+  });
+
+  it("says so when the library has no such genre", async () => {
+    mocks.getLibraryGenres.mockResolvedValue([]);
+    await filterByGenre("Zeuhl");
+    expect(mocks.toastInfo).toHaveBeenCalledWith(
+      "library_manager.genre_not_found",
+    );
   });
 });
 

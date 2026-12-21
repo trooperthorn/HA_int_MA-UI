@@ -434,7 +434,7 @@ export const getPlayerMenuItems = (
         menuId:
           delayTargets.length === 1
             ? "audio_delay"
-            : `audio_delay:${target.playerId}`,
+            : `audio_delay:${target.protocolId ?? "native"}`,
         label: target.name
           ? "player_select.sync_adjust_protocol"
           : "player_select.sync_adjust",
@@ -443,6 +443,7 @@ export const getPlayerMenuItems = (
         subComponent: markRaw(SyncAdjustMenuControl),
         componentProps: {
           playerId: target.playerId,
+          protocolId: target.protocolId,
           provider: target.provider,
         },
       });
