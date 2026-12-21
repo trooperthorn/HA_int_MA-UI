@@ -1,7 +1,14 @@
 import { DASHBOARD_VIEWER_PATH_STORAGE_KEY } from "@/helpers/guest_session";
 import { backFromMediaDetails } from "@/helpers/navigation";
+import {
+  isSettingsDialog,
+  SECTION_PAGES,
+  SETTINGS_SECTIONS,
+  settingsPageRoute,
+  type SettingsMenuPage,
+} from "@/helpers/settings_sections";
 import { ConnectionState } from "@/plugins/api";
-import { Scope } from "@/plugins/api/interfaces";
+import { ProviderType, Scope } from "@/plugins/api/interfaces";
 import { routes } from "@/plugins/router";
 import {
   NavigationFailureType,
@@ -10,6 +17,7 @@ import {
   type NavigationGuardWithThis,
   type NavigationHookAfter,
   type RouteLocationNormalizedLoaded,
+  type RouteLocationRaw,
   type RouteRecordRaw,
   type Router,
   type RouterOptions,
@@ -18,6 +26,7 @@ import { nextTick } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BUILTIN_ROLE_SCOPES,
+  MEMBER_WITHOUT_OWN_SCOPES,
   OWN_SOURCES_ROLE_SCOPES,
   scopeChecker,
 } from "../fixtures/scopes";
@@ -35,7 +44,6 @@ const mocks = vi.hoisted(() => ({
     enabledPlugins: new Set<string>(),
     frameless: false,
   },
-  supportsAIRadioPlaybackScopes: true,
   toastError: vi.fn(),
 }));
 
@@ -47,9 +55,6 @@ vi.mock("@/plugins/api", async () => {
   return {
     api: {
       state: mocks.apiState,
-      get supportsAIRadioPlaybackScopes() {
-        return mocks.supportsAIRadioPlaybackScopes;
-      },
     },
     ConnectionState: {
       AUTHENTICATED: "authenticated",
@@ -128,6 +133,16 @@ const PLAYER_SETTINGS_ROUTES = [
     params: { playerId: "player-1" },
   },
   {
+    name: "editplayeroutputs",
+    path: "/settings/editplayer/player-1/outputs",
+    params: { playerId: "player-1" },
+  },
+  {
+    name: "editplayercontrols",
+    path: "/settings/editplayer/player-1/controls",
+    params: { playerId: "player-1" },
+  },
+  {
     name: "editqueue",
     path: "/settings/editqueue/player-1",
     params: { queueId: "player-1" },
@@ -143,7 +158,6 @@ beforeEach(() => {
   mocks.store.currentUser = undefined;
   mocks.store.enabledPlugins = new Set<string>();
   mocks.store.frameless = false;
-  mocks.supportsAIRadioPlaybackScopes = true;
   sessionStorage.clear();
 });
 
@@ -230,7 +244,9 @@ describe("party dashboard guard", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("lets a dashboard viewer through without a plugin list of its own", async () => {
+  // the global guard sends a viewer back to its pinned route, so a redirect
+  // would loop
+  it("lets a dashboard viewer through even without the plugin", async () => {
     mocks.isDashboardViewer.mockReturnValue(true);
 
     await expect(
@@ -275,46 +291,6 @@ describe("AI Radio guard", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("keeps a member on API schema 74, where only admins play AI Radio, out with a toast", async () => {
-    mocks.store.enabledPlugins = new Set(["ai_radio"]);
-    mocks.hasScope.mockImplementation(scopeChecker(BUILTIN_ROLE_SCOPES.user));
-    mocks.supportsAIRadioPlaybackScopes = false;
-
-    await expect(
-      invokeGuard(aiRadioGuard, resolveRoute("/ai-radio")),
-    ).resolves.toEqual({ name: "discover" });
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "providers.ai_radio.toast.unavailable",
-    );
-  });
-
-  it.each([
-    {
-      role: "a member",
-      scopes: BUILTIN_ROLE_SCOPES.user,
-      schema: 75,
-      playbackScopes: true,
-    },
-    {
-      role: "an admin",
-      scopes: BUILTIN_ROLE_SCOPES.admin,
-      schema: 74,
-      playbackScopes: false,
-    },
-  ])(
-    "lets $role on API schema $schema into AI Radio",
-    async ({ scopes, playbackScopes }) => {
-      mocks.store.enabledPlugins = new Set(["ai_radio"]);
-      mocks.hasScope.mockImplementation(scopeChecker(scopes));
-      mocks.supportsAIRadioPlaybackScopes = playbackScopes;
-
-      await expect(
-        invokeGuard(aiRadioGuard, resolveRoute("/ai-radio")),
-      ).resolves.toBeUndefined();
-      expect(mocks.toastError).not.toHaveBeenCalled();
-    },
-  );
-
   it("drops the fallback timeout once the server connection is ready", async () => {
     vi.useFakeTimers();
     mocks.apiState.value = ConnectionState.AUTHENTICATED;
@@ -355,6 +331,32 @@ describe("AI Radio guard", () => {
   });
 });
 
+describe("Sendspin Sync page", () => {
+  it("opens under settings for who may change player settings", () => {
+    const route = resolveRoute("/settings/sendspin/sync");
+
+    expect(route.name).toBe("sendspin-sync");
+    expect(route.meta.requiresScope).toBe(Scope.CONFIG_PLAYERS_WRITE);
+  });
+});
+
+describe("audiobook artist routes", () => {
+  it.each([
+    ["/audiobooks/authors/deezer/author_1", "audiobookartist"],
+    ["/audiobooks/narrators/deezer/narrator_1", "audiobookartist"],
+    [
+      "/audiobooks/authors/deezer/author_1/audiobooks",
+      "audiobookartistlisting",
+    ],
+    ["/audiobooks/deezer/book_1", "audiobook"],
+    ["/audiobooks/deezer/collection/series_1", "collection"],
+    // an old bookmark of an author page still opens the artist route
+    ["/artists/deezer/author_1", "artist"],
+  ])("resolves %s to %s", (path, name) => {
+    expect(resolveRoute(path).name).toBe(name);
+  });
+});
+
 describe("player settings routes", () => {
   it.each(PLAYER_SETTINGS_ROUTES)(
     "opens $name on a page of its own",
@@ -366,6 +368,178 @@ describe("player settings routes", () => {
       expect(route.params).toMatchObject(params);
     },
   );
+
+  it("has no page to add a group, a dialog adds it", () => {
+    expect(resolveRoute("/settings/addgroup/sync_group").name).toBe(
+      "not-found",
+    );
+  });
+});
+
+describe("settings pages", () => {
+  it.each(
+    [
+      ...SETTINGS_SECTIONS.filter(
+        (section): section is SettingsMenuPage => !isSettingsDialog(section),
+      ),
+      ...SECTION_PAGES,
+    ].map((page) => [page.key, page]),
+  )("opens the %s page of the menu on a route of the router", (_key, page) => {
+    if (!mocks.router) {
+      throw new Error("The router module did not create a router");
+    }
+    const route = mocks.router.resolve(page.route);
+
+    expect(route.matched).not.toHaveLength(0);
+    // the card or tile leading to the page shows to whoever may open it
+    expect(route.meta.requiresScope).toBe(page.requiresScope);
+  });
+
+  it.each([
+    ["/settings/music", "musicsettings"],
+    ["/settings/music/library", "librarysettings"],
+    ["/settings/music/genres", "genremanagement"],
+    ["/settings/music/metadata", "metadataproviders"],
+    ["/settings/music/audio-analysis", "audioanalysisproviders"],
+    ["/settings/players/playback", "playbacksettings"],
+    ["/settings/players/play-and-queue", "playandqueuesettings"],
+    ["/settings/players/support", "playerproviders"],
+    ["/settings/plugins", "pluginproviders"],
+    ["/settings/system/network", "networksettings"],
+    ["/settings/system/network/remote-access", "remoteaccesssettings"],
+    ["/settings/system/storage", "storagesettings"],
+    ["/settings/system/home-assistant", "homeassistantsettings"],
+    ["/settings/system/tasks", "backgroundtasks"],
+    ["/settings/system/diagnostics", "diagnostics"],
+  ])("opens %s below the page above it in the menu", (path, name) => {
+    expect(resolveRoute(path).name).toBe(name);
+  });
+
+  it.each([
+    ["/settings/players/support", ProviderType.PLAYER],
+    ["/settings/plugins", ProviderType.PLUGIN],
+  ])("hands %s the type of the providers it lists", (path, type) => {
+    expect(resolveRoute(path).matched.at(-1)?.props.default).toEqual({
+      type,
+    });
+  });
+
+  it("leaves the interface preferences to the profile page", () => {
+    expect(mocks.router?.hasRoute("frontendsettings")).toBe(false);
+  });
+
+  it.each([
+    ["/settings/profile/interface", "profileinterface", { page: "interface" }],
+    [
+      "/settings/profile/tap-and-play",
+      "profiletapandplay",
+      { page: "tap_and_play" },
+    ],
+    ["/settings/profile/device", "profiledevice", { page: "device" }],
+  ])("opens %s on the interface settings kept there", (path, name, props) => {
+    const route = resolveRoute(path);
+
+    expect(route.name).toBe(name);
+    expect(route.matched.at(-1)?.props.default).toEqual(props);
+  });
+
+  it("opens the security of the account below the profile", () => {
+    expect(resolveRoute("/settings/profile/security").name).toBe(
+      "profilesecurity",
+    );
+  });
+
+  it("opens the Home Assistant page for who may change provider settings", () => {
+    if (!mocks.router) {
+      throw new Error("The router module did not create a router");
+    }
+    const route = mocks.router.resolve(settingsPageRoute("home_assistant"));
+
+    expect(route.path).toBe("/settings/system/home-assistant");
+    expect(route.meta.requiresScope).toBe(Scope.CONFIG_PROVIDERS_WRITE);
+  });
+
+  it.each(["library", "playback", "play_and_queue"] as const)(
+    "hands the %s page to the view showing its form",
+    (id) => {
+      if (!mocks.router) {
+        throw new Error("The router module did not create a router");
+      }
+      const route = mocks.router.resolve(settingsPageRoute(id));
+
+      expect(route.matched.at(-1)?.props.default).toEqual({ page: id });
+    },
+  );
+});
+
+describe("earlier addresses of the settings pages", () => {
+  it.each([
+    ["/settings/library", "librarysettings"],
+    ["/settings/genremanagement", "genremanagement"],
+    ["/settings/metadata", "metadataproviders"],
+    ["/settings/music/metadata/settings", "metadataproviders"],
+    ["/settings/audio-analysis", "audioanalysisproviders"],
+    ["/settings/music/audio-analysis/status", "audioanalysisproviders"],
+    ["/settings/playback", "playbacksettings"],
+    ["/settings/network", "networksettings"],
+    ["/settings/remote-access", "remoteaccesssettings"],
+    ["/settings/storage", "storagesettings"],
+    ["/settings/home-assistant", "homeassistantsettings"],
+    ["/settings/tasks", "backgroundtasks"],
+    ["/settings/tasks/settings", "backgroundtasks"],
+    ["/settings/system/tasks/settings", "backgroundtasks"],
+    ["/settings/diagnostics", "diagnostics"],
+    ["/settings/editcore/ai", "aisettings"],
+  ])("lead %s to its page", (path, name) => {
+    expect(redirectTarget(path)).toMatchObject({ name });
+  });
+
+  it.each([
+    [ProviderType.MUSIC, "musicsettings"],
+    [ProviderType.PLUGIN, "pluginproviders"],
+    [ProviderType.PLAYER, "playerproviders"],
+    [ProviderType.METADATA, "metadataproviders"],
+    [ProviderType.AUDIO_ANALYSIS, "audioanalysisproviders"],
+  ])("lead the %s providers to the page listing them", (type, name) => {
+    expect(redirectTarget(`/settings/providers?types=${type}`)).toEqual({
+      name,
+      query: {},
+    });
+  });
+
+  it.each([
+    "/settings/providers",
+    "/settings/providers?types=bogus",
+    "/settings/providers?types=",
+  ])("lead %s without a known type to the music sources", (path) => {
+    expect(redirectTarget(path)).toEqual({
+      name: "musicsettings",
+      query: {},
+    });
+  });
+
+  it("lead several types to the page of the first one", () => {
+    expect(
+      redirectTarget("/settings/providers?types=player,music"),
+    ).toMatchObject({ name: "playerproviders" });
+  });
+
+  it.each([
+    "/settings/providers?types=music",
+    "/settings/library",
+    "/settings/tasks/settings",
+    "/settings/system/tasks/settings",
+    "/settings/music/audio-analysis/status",
+    "/settings/editcore/ai",
+  ])("lead %s to a route of the router", (path) => {
+    if (!mocks.router) {
+      throw new Error("The router module did not create a router");
+    }
+    const target = mocks.router.resolve(redirectTarget(path));
+
+    expect(target.matched).not.toHaveLength(0);
+    expect(target.matched.at(-1)?.redirect).toBeUndefined();
+  });
 });
 
 describe("global navigation guard", () => {
@@ -454,7 +628,7 @@ describe("global navigation guard", () => {
   it("redirects a member when a parent route carries the requirement", async () => {
     mocks.store.currentUser = { role: "user", username: "listener" };
     mocks.hasScope.mockImplementation(scopeChecker(BUILTIN_ROLE_SCOPES.user));
-    const to = resolveRoute("/settings/frontend");
+    const to = resolveRoute("/settings/profile");
     // The requirement counts on every matched record, not just the leaf the
     // user opened, so mark the outermost one.
     to.matched = to.matched.map((record, index) =>
@@ -510,7 +684,7 @@ describe("global navigation guard", () => {
     mocks.hasScope.mockReturnValue(true);
 
     await expect(
-      invokeGuard(globalGuard, resolveRoute("/settings/providers?types=music")),
+      invokeGuard(globalGuard, resolveRoute("/settings/music")),
     ).resolves.toBeUndefined();
   });
 
@@ -519,20 +693,20 @@ describe("global navigation guard", () => {
     mocks.hasScope.mockReturnValue(true);
 
     await expect(
-      invokeGuard(globalGuard, resolveRoute("/settings/providers?types=music")),
+      invokeGuard(globalGuard, resolveRoute("/settings/music")),
     ).resolves.toBeUndefined();
-    expect(mocks.hasScope).toHaveBeenCalledWith("config.providers.own");
+    expect(mocks.hasScope).toHaveBeenCalledWith("config.providers.read");
   });
 
   it("redirects a member without the scope away from the music sources", async () => {
     mocks.store.currentUser = { role: "user", username: "listener" };
 
     await expect(
-      invokeGuard(globalGuard, resolveRoute("/settings/providers?types=music")),
+      invokeGuard(globalGuard, resolveRoute("/settings/music")),
     ).resolves.toEqual({ name: "discover" });
   });
 
-  it("gates the provider options on the same scope", async () => {
+  it("gates the provider options on the own-sources scope", async () => {
     mocks.store.currentUser = { role: "user", username: "listener" };
 
     await expect(
@@ -587,37 +761,68 @@ describe("global navigation guard", () => {
 });
 
 describe("scope-gated routes", () => {
-  // the builtin roles, and a custom role that manages its own music sources
-  // on top of the guest scopes
+  // the builtin roles, a custom role that manages its own music sources on top
+  // of what every custom role holds, and a member role that only reads the
+  // source settings
   const ROLE_SCOPES = {
     ...BUILTIN_ROLE_SCOPES,
     own_sources: OWN_SOURCES_ROLE_SCOPES,
+    reads_sources: MEMBER_WITHOUT_OWN_SCOPES,
   };
   type Role = keyof typeof ROLE_SCOPES;
 
   const ROUTE_ACCESS: [path: string, roles: Role[]][] = [
-    ["/settings/providers?types=music", ["admin", "user", "own_sources"]],
+    ["/settings/music", ["admin", "user", "own_sources", "reads_sources"]],
+    ["/settings/music/metadata", ["admin"]],
+    ["/settings/music/audio-analysis", ["admin"]],
+    ["/settings/players/support", ["admin"]],
+    ["/settings/plugins", ["admin"]],
     ["/settings/editprovider/spotify--abc", ["admin", "user", "own_sources"]],
+    ["/settings/marketplace?types=music", ["admin", "user", "own_sources"]],
     ["/settings/players", ["admin"]],
     ["/settings/editplayer/player-1", ["admin"]],
     ["/settings/editplayer/player-1/dsp", ["admin"]],
+    ["/settings/editplayer/player-1/outputs", ["admin"]],
+    ["/settings/editplayer/player-1/controls", ["admin"]],
     ["/settings/editqueue/player-1", ["admin"]],
-    ["/settings/addgroup/sonos--abc", ["admin"]],
     [
       "/settings/editplayer/player-1/options",
-      ["admin", "user", "guest", "own_sources"],
+      ["admin", "user", "own_sources", "reads_sources"],
     ],
+    ["/settings/players/playback", ["admin"]],
+    ["/settings/players/play-and-queue", ["admin"]],
     ["/settings/system", ["admin"]],
-    ["/settings/editcore/webserver", ["admin"]],
-    ["/settings/audio-analysis", ["admin"]],
-    ["/settings/remote-access", ["admin"]],
-    ["/settings/diagnostics", ["admin"]],
-    ["/settings/genremanagement", ["admin"]],
+    ["/settings/system/network", ["admin"]],
+    ["/settings/music/library", ["admin"]],
+    ["/settings/system/storage", ["admin"]],
+    ["/settings/editcore/radio_tuner", ["admin"]],
+    ["/settings/ai", ["admin"]],
+    ["/settings/system/network/remote-access", ["admin"]],
+    ["/settings/system/diagnostics", ["admin"]],
+    ["/settings/music/genres", ["admin"]],
     ["/settings/users", ["admin"]],
-    ["/settings/tasks", ["admin", "user"]],
-    ["/music-quiz", ["admin", "user"]],
-    ["/onboarding", ["admin", "user", "own_sources"]],
-    ["/settings/frontend", ["admin", "user", "guest", "own_sources"]],
+    ["/settings/system/tasks", ["admin", "user", "reads_sources"]],
+    ["/music-quiz", ["admin", "user", "reads_sources"]],
+    [
+      "/settings/profile",
+      ["admin", "user", "guest", "own_sources", "reads_sources"],
+    ],
+    [
+      "/settings/profile/interface",
+      ["admin", "user", "guest", "own_sources", "reads_sources"],
+    ],
+    [
+      "/settings/profile/tap-and-play",
+      ["admin", "user", "own_sources", "reads_sources"],
+    ],
+    [
+      "/settings/profile/device",
+      ["admin", "user", "guest", "own_sources", "reads_sources"],
+    ],
+    [
+      "/settings/profile/security",
+      ["admin", "user", "guest", "own_sources", "reads_sources"],
+    ],
   ];
 
   describe.each(Object.keys(ROLE_SCOPES) as Role[])(
@@ -639,32 +844,21 @@ describe("scope-gated routes", () => {
   );
 });
 
-describe("routes gated on a predicate", () => {
-  // the wizard takes two kinds of session — the admin setting the server up and
-  // the household member being welcomed into it — and no single scope says so
-  it("turns away a session that is on neither onboarding track", async () => {
-    mocks.store.currentUser = { role: "guest", username: "guest" };
-    mocks.hasScope.mockImplementation(scopeChecker(BUILTIN_ROLE_SCOPES.guest));
-
-    await expect(
-      invokeGuard(globalGuard, resolveRoute("/onboarding")),
-    ).resolves.toEqual({ name: "discover" });
-  });
-
+describe("a gated route waits for the connection", () => {
   it("reads the current user only once the server connection is ready", async () => {
     vi.useFakeTimers();
     mocks.apiState.value = ConnectionState.AUTHENTICATED;
     const pending = trackGuard(
-      invokeGuard(globalGuard, resolveRoute("/onboarding")),
+      invokeGuard(globalGuard, resolveRoute("/settings/users")),
     );
 
-    // the predicate reads the signed-in user, who is not in yet: a guard that
-    // checked it now would send a member straight back to discover
+    // a scope-gated route reads the signed-in user, who is not in yet: a guard
+    // that checked it now would send an admin straight back to discover
     await vi.advanceTimersByTimeAsync(10_000);
     expect(pending.isSettled()).toBe(false);
 
-    mocks.store.currentUser = { role: "user", username: "sam" };
-    mocks.hasScope.mockImplementation(scopeChecker(BUILTIN_ROLE_SCOPES.user));
+    mocks.store.currentUser = { role: "admin", username: "admin" };
+    mocks.hasScope.mockImplementation(scopeChecker(BUILTIN_ROLE_SCOPES.admin));
     mocks.apiState.value = ConnectionState.INITIALIZED;
 
     await expect(pending.result).resolves.toBeUndefined();
@@ -822,6 +1016,20 @@ describe("chunk loading recovery", () => {
     expect(location.steps).toEqual(["hash", "reload"]);
   });
 
+  it.each([
+    // Firefox
+    "error loading dynamically imported module: /assets/index-Bq1xY2z3.js",
+    // Safari
+    "Importing a module script failed.",
+    // Vite, for a file the chunk depends on
+    "Unable to preload CSS for /assets/ArtistSimilarShelf-Bw8HQASD.css",
+  ])("reloads when the failure reads '%s'", async (message) => {
+    await failNavigationWithChunkError("/artists", message);
+
+    expect(location.hash).toBe("#/artists");
+    expect(location.steps).toEqual(["hash", "reload"]);
+  });
+
   it("stops reloading while the chunk keeps failing", async () => {
     await failNavigationWithChunkError("/artists");
     location.steps.length = 0;
@@ -871,6 +1079,16 @@ function resolveRoute(fullPath: string): RouteLocationNormalizedLoaded {
 }
 
 /**
+ * Where the route at a path redirects to.
+ */
+function redirectTarget(fullPath: string): RouteLocationRaw {
+  const route = resolveRoute(fullPath);
+  const redirect = route.matched.at(-1)?.redirect;
+  if (!redirect) throw new Error(`${fullPath} does not redirect`);
+  return typeof redirect === "function" ? redirect(route, route) : redirect;
+}
+
+/**
  * Run a guard against a navigation and hand back its result.
  */
 function invokeGuard(
@@ -912,14 +1130,15 @@ function locationStub() {
 /**
  * Navigate to a route whose chunk is no longer on the server.
  */
-async function failNavigationWithChunkError(fullPath: string) {
+async function failNavigationWithChunkError(
+  fullPath: string,
+  message = "Failed to fetch dynamically imported module: /assets/index-Bq1xY2z3.js",
+) {
   if (!mocks.router) {
     throw new Error("The router module did not create a router");
   }
   const removeGuard = mocks.router.beforeEach(() => {
-    throw new Error(
-      "Failed to fetch dynamically imported module: /assets/index-Bq1xY2z3.js",
-    );
+    throw new Error(message);
   });
   await mocks.router.push(fullPath).catch(() => {});
   removeGuard();

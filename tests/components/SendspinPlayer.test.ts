@@ -1,8 +1,13 @@
 import SendspinPlayer from "@/components/SendspinPlayer.vue";
 import { BrowserMediaControlsMode } from "@/helpers/device_settings";
 import type { MusicAssistantApi } from "@/plugins/api";
-import { PlaybackState } from "@/plugins/api/interfaces";
-import { webPlayer, WebPlayerMode } from "@/plugins/web_player";
+import { PlaybackState, type User } from "@/plugins/api/interfaces";
+import {
+  webPlayer,
+  webPlayerOutput,
+  WebPlayerMode,
+  type WebPlayerAudioUnlock,
+} from "@/plugins/web_player";
 import {
   setWebPlayerAdaptive,
   setWebPlayerBuffer,
@@ -11,6 +16,7 @@ import {
 } from "@/plugins/web_player_tuning";
 import { SETTLE_MS } from "@/plugins/web_player_adaptive";
 import { flushPromises, mount } from "@vue/test-utils";
+import { user } from "../fixtures/user";
 import { nextTick } from "vue";
 import {
   afterAll,
@@ -22,6 +28,13 @@ import {
   it,
   vi,
 } from "vitest";
+
+interface SendspinState {
+  isPlaying: boolean;
+  volume: number;
+  muted: boolean;
+  playerState: "synchronized" | "error";
+}
 
 const { originalUserAgentDescriptor } = vi.hoisted(() => {
   const originalUserAgentDescriptor = Object.getOwnPropertyDescriptor(
@@ -64,6 +77,7 @@ const {
   authState,
   apiMock,
   storeMock,
+  mockGetWebPlayerName,
   mockPlayerCommandNext,
   mockPlayerCommandPause,
   mockPlayerCommandPlay,
@@ -73,7 +87,8 @@ const {
   mockRegisterWebPlayerAudioUnlock,
   mockSendCommand,
   mockSendspinConnect,
-  mockSendspinDisconnect,
+  mockSendspinDestroy,
+  mockSendspinSetMuted,
   mockSendspinSetVolume,
   mockSendspinUnlock,
   mockUseMediaBrowserMetaData,
@@ -104,6 +119,7 @@ const {
     mockSavePlayerConfig,
     authState: {
       guest: null as "music_quiz" | "party" | null,
+      dashboardViewer: false,
     },
     // Mutable so tests can drive the players/queues the seek handlers read.
     apiMock: {
@@ -125,34 +141,35 @@ const {
     storeMock: {
       activePlayerId: "active-player",
       activePlayer: undefined as MockPlayer | undefined,
+      currentUser: undefined as User | undefined,
     },
+    mockGetWebPlayerName: vi.fn<(owner?: User) => string>(() => "Browser"),
     mockPlayerCommandNext,
     mockPlayerCommandPause,
     mockPlayerCommandPlay,
     mockPlayerCommandPrevious,
     mockPlayerCommandSeek,
     mockPrepareSendspinSession: vi.fn(),
-    mockRegisterWebPlayerAudioUnlock: vi.fn<(handler: () => boolean) => void>(),
+    mockRegisterWebPlayerAudioUnlock:
+      vi.fn<(handler: WebPlayerAudioUnlock) => void>(),
     mockSendCommand,
     mockSendspinConnect: vi.fn<() => Promise<void>>(),
-    mockSendspinDisconnect: vi.fn<(reason?: string) => void>(),
+    mockSendspinDestroy: vi.fn<(reason?: string) => void>(),
+    mockSendspinSetMuted: vi.fn<(muted: boolean) => void>(),
     mockSendspinSetVolume: vi.fn<(volume: number) => void>(),
     mockSendspinUnlock: vi.fn<() => Promise<void>>(),
     sendspinState: {
       pairingToken: null as string | null,
       syncInfo: { resyncCount: 0, syncErrorMs: 0 },
+      // the mute the SDK restores from its own storage when a player is created
+      restoredMuted: false,
       lastOptions: null as {
+        clientName?: string;
         codecs?: string[];
         minBufferMs?: number;
         requiredLeadTimeMs?: number;
-        latencyHint?: string;
-        onStateChange?: (state: {
-          isPlaying: boolean;
-          volume: number;
-          muted: boolean;
-          playerState: "synchronized" | "error";
-        }) => void;
         reconnect?: { onReconnected?: () => void };
+        onStateChange?: (state: SendspinState) => void;
       } | null,
     },
     mockUseMediaBrowserMetaData: vi.fn(() => vi.fn()),
@@ -174,6 +191,7 @@ vi.mock("@/plugins/auth", () => ({
     isGuestAccessSession: () => authState.guest !== null,
     isMusicQuizGuest: () => authState.guest === "music_quiz",
     isPartyGuest: () => authState.guest === "party",
+    isDashboardViewer: () => authState.dashboardViewer,
   },
 }));
 
@@ -213,6 +231,7 @@ vi.mock("@/plugins/web_player", async () => {
       mode: "sendspin_only",
       tabMode: "sendspin_only",
     }),
+    webPlayerOutput: reactive({ volume: 100, muted: false }),
   };
 });
 
@@ -221,15 +240,28 @@ vi.mock("@/plugins/sendspin-connection", () => ({
   prepareSendspinSession: mockPrepareSendspinSession,
 }));
 
-vi.mock("@/plugins/api/helpers", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/plugins/api/helpers")>()),
-  getDeviceName: () => "Browser",
+vi.mock("@/helpers/players", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/players")>()),
+  getWebPlayerName: mockGetWebPlayerName,
 }));
 
 vi.mock("@sendspin/sendspin-js", () => ({
   SendspinPlayer: class {
+    private state: SendspinState = {
+      isPlaying: false,
+      volume: 100,
+      muted: sendspinState.restoredMuted,
+      playerState: "synchronized",
+    };
     constructor(options: (typeof sendspinState)["lastOptions"]) {
-      sendspinState.lastOptions = options;
+      // State a test emits becomes this player's state, as in the SDK.
+      sendspinState.lastOptions = options && {
+        ...options,
+        onStateChange: (state) => {
+          this.state = state;
+          options.onStateChange?.(state);
+        },
+      };
     }
     connect = mockSendspinConnect;
     get pairingToken() {
@@ -238,12 +270,19 @@ vi.mock("@sendspin/sendspin-js", () => ({
     get syncInfo() {
       return sendspinState.syncInfo;
     }
-    disconnect = mockSendspinDisconnect;
+    destroy = mockSendspinDestroy;
     setCorrectionMode = vi.fn();
     setMinBufferMs = mockSetMinBufferMs;
     setRequiredLeadTimeMs = mockSetRequiredLeadTimeMs;
-    setMuted = vi.fn();
-    setVolume = mockSendspinSetVolume;
+    // Like the SDK, each setter reports the full player state synchronously.
+    setMuted = (muted: boolean) => {
+      mockSendspinSetMuted(muted);
+      sendspinState.lastOptions?.onStateChange?.({ ...this.state, muted });
+    };
+    setVolume = (volume: number) => {
+      mockSendspinSetVolume(volume);
+      sendspinState.lastOptions?.onStateChange?.({ ...this.state, volume });
+    };
     unlock = mockSendspinUnlock;
   },
 }));
@@ -278,6 +317,7 @@ const ANCHOR = 1_700_000_000;
 describe("SendspinPlayer MediaSession", () => {
   beforeEach(() => {
     authState.guest = null;
+    authState.dashboardViewer = false;
     handlers.clear();
     mediaSession.metadata = {} as MediaMetadata;
     mediaSession.playbackState = "playing";
@@ -299,8 +339,11 @@ describe("SendspinPlayer MediaSession", () => {
     mockSendCommand.mockResolvedValue(undefined);
     mockSendspinConnect.mockReset();
     mockSendspinConnect.mockResolvedValue(undefined);
-    mockSendspinDisconnect.mockReset();
+    mockSendspinDestroy.mockReset();
+    mockSendspinSetMuted.mockReset();
     mockSendspinSetVolume.mockReset();
+    webPlayerOutput.muted = false;
+    sendspinState.restoredMuted = false;
     sendspinState.pairingToken = "SP:0TESTTOKEN";
     sendspinState.lastOptions = null;
     mockSendspinUnlock.mockReset();
@@ -330,6 +373,7 @@ describe("SendspinPlayer MediaSession", () => {
       playback_state: PlaybackState.PLAYING,
       group_members: [],
     };
+    storeMock.currentUser = undefined;
   });
 
   afterEach(() => {
@@ -448,13 +492,13 @@ describe("SendspinPlayer MediaSession", () => {
     await nextTick();
     expect(mockSetMinBufferMs).toHaveBeenCalledWith(5000);
     expect(mockSetRequiredLeadTimeMs).toHaveBeenCalledWith(1000);
-    expect(mockSendspinDisconnect).not.toHaveBeenCalled();
+    expect(mockSendspinDestroy).not.toHaveBeenCalled();
 
     // the codecs are advertised at creation, so a new choice means a
     // new session with the choice first and the automatic set behind it
     setWebPlayerCodec("pcm");
     await flushPromises();
-    expect(mockSendspinDisconnect).toHaveBeenCalledWith("restart");
+    expect(mockSendspinDestroy).toHaveBeenCalledWith("restart");
     expect(mockSendspinConnect).toHaveBeenCalledTimes(2);
     expect(sendspinState.lastOptions?.codecs).toEqual(["pcm", "opus", "flac"]);
     expect(sendspinState.lastOptions?.minBufferMs).toBe(5000);
@@ -491,7 +535,7 @@ describe("SendspinPlayer MediaSession", () => {
       preferred_sendspin_format: "flac:48000:16:2",
       sendspin_opus_bitrate: 0,
     });
-    expect(mockSendspinDisconnect).not.toHaveBeenCalled();
+    expect(mockSendspinDestroy).not.toHaveBeenCalled();
 
     setWebPlayerCodec("auto");
     await flushPromises();
@@ -584,8 +628,6 @@ describe("SendspinPlayer MediaSession", () => {
       expect(webPlayerStatus.rung).toBe(2);
       expect(listeners.size).toBe(1);
       expect(mockSetMinBufferMs).toHaveBeenLastCalledWith(5000);
-      // the test user agent counts as a phone: the power-friendly hint
-      expect(sendspinState.lastOptions?.latencyHint).toBe("playback");
 
       // the phone drops to 2G: the last rung at once
       connection.effectiveType = "2g";
@@ -646,7 +688,7 @@ describe("SendspinPlayer MediaSession", () => {
     resolvePrepare();
     await flushPromises();
 
-    expect(unlockAudio()).toBe(true);
+    await expect(unlockAudio()).resolves.toBe(true);
     expect(mockSendspinUnlock).toHaveBeenCalledOnce();
     wrapper.unmount();
   });
@@ -663,6 +705,36 @@ describe("SendspinPlayer MediaSession", () => {
       { pairing_token: "SP:0TESTTOKEN" },
       { suppressGlobalError: true },
     );
+    wrapper.unmount();
+  });
+
+  it("registers under the name of the signed-in user", async () => {
+    mockPrepareSendspinSession.mockResolvedValue(undefined);
+    storeMock.currentUser = user({ display_name: "Marcel" });
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await flushPromises();
+
+    expect(mockGetWebPlayerName).toHaveBeenCalledWith(storeMock.currentUser);
+    expect(sendspinState.lastOptions?.clientName).toBe("Browser");
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["a party guest", () => (authState.guest = "party")],
+    ["a music quiz guest", () => (authState.guest = "music_quiz")],
+    ["a dashboard viewer", () => (authState.dashboardViewer = true)],
+  ])("registers without an owner name for %s", async (_label, signIn) => {
+    mockPrepareSendspinSession.mockResolvedValue(undefined);
+    storeMock.currentUser = user({ display_name: "Party Guest" });
+    signIn();
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await flushPromises();
+
+    expect(mockGetWebPlayerName).toHaveBeenCalledWith(undefined);
     wrapper.unmount();
   });
 
@@ -697,7 +769,7 @@ describe("SendspinPlayer MediaSession", () => {
     webPlayer.tabMode = WebPlayerMode.CONTROLS_ONLY;
     wrapper.unmount();
 
-    expect(mockSendspinDisconnect).toHaveBeenCalledWith("restart");
+    expect(mockSendspinDestroy).toHaveBeenCalledWith("restart");
   });
 
   it("unregisters the player once this browser wants none", async () => {
@@ -711,7 +783,7 @@ describe("SendspinPlayer MediaSession", () => {
     webPlayer.tabMode = WebPlayerMode.CONTROLS_ONLY;
     wrapper.unmount();
 
-    expect(mockSendspinDisconnect).toHaveBeenCalledWith("user_request");
+    expect(mockSendspinDestroy).toHaveBeenCalledWith("user_request");
   });
 
   it("does not connect a player when unmounted while the session is prepared", async () => {
@@ -792,6 +864,76 @@ describe("SendspinPlayer MediaSession", () => {
     wrapper.unmount();
   });
 
+  it("applies a mute set before the player connects", async () => {
+    webPlayerOutput.muted = true;
+    mockPrepareSendspinSession.mockResolvedValue(undefined);
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await flushPromises();
+
+    expect(mockSendspinSetMuted).toHaveBeenCalledWith(true);
+    expect(mockSendspinSetMuted.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSendspinConnect.mock.invocationCallOrder[0],
+    );
+    expect(webPlayerOutput.muted).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("keeps the mute the player restores on start", async () => {
+    sendspinState.restoredMuted = true;
+    mockPrepareSendspinSession.mockResolvedValue(undefined);
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await flushPromises();
+
+    expect(mockSendspinSetMuted).not.toHaveBeenCalledWith(false);
+    expect(webPlayerOutput.muted).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("unmutes when the volume is changed while muted", async () => {
+    mockPrepareSendspinSession.mockResolvedValue(undefined);
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await flushPromises();
+    webPlayerOutput.muted = true;
+    await nextTick();
+    mockSendspinSetMuted.mockClear();
+
+    webPlayerOutput.volume = 40;
+    webPlayerOutput.muted = false;
+    await nextTick();
+
+    expect(mockSendspinSetVolume).toHaveBeenLastCalledWith(40);
+    expect(mockSendspinSetMuted).toHaveBeenLastCalledWith(false);
+    expect(webPlayerOutput.muted).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("passes shared volume and mute changes to the player", async () => {
+    mockPrepareSendspinSession.mockResolvedValue(undefined);
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await flushPromises();
+    mockSendspinSetVolume.mockClear();
+    mockSendspinSetMuted.mockClear();
+
+    webPlayerOutput.volume = 30;
+    webPlayerOutput.muted = true;
+    await nextTick();
+
+    expect(mockSendspinSetVolume).toHaveBeenCalledWith(30);
+    expect(mockSendspinSetMuted).toHaveBeenCalledWith(true);
+    expect(localStorage.getItem("frontend.settings.sendspin_volume")).toBe(
+      "30",
+    );
+    wrapper.unmount();
+  });
+
   it("skips pairing when the client has no pairing token", async () => {
     sendspinState.pairingToken = null;
     mockPrepareSendspinSession.mockResolvedValue(undefined);
@@ -804,7 +946,7 @@ describe("SendspinPlayer MediaSession", () => {
     wrapper.unmount();
   });
 
-  it("logs rejected iOS audio unlocks", async () => {
+  it("reports and logs rejected iOS audio unlocks", async () => {
     const error = new Error("unlock failed");
     mockPrepareSendspinSession.mockResolvedValue(undefined);
     mockSendspinUnlock.mockRejectedValue(error);
@@ -814,8 +956,7 @@ describe("SendspinPlayer MediaSession", () => {
     });
     await flushPromises();
 
-    expect(getAudioUnlockHandler()()).toBe(true);
-    await flushPromises();
+    await expect(getAudioUnlockHandler()()).resolves.toBe(false);
 
     expect(debugSpy).toHaveBeenCalledWith(
       "Sendspin: failed to prime audio for listen-in",
@@ -945,6 +1086,20 @@ describe("SendspinPlayer MediaSession", () => {
     wrapper.unmount();
   });
 
+  it("reports no state while the web player is missing from the server", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    webPlayer.interacted = true;
+    // api.disconnect() clears the players while the component stays mounted
+    delete apiMock.players["web-player"];
+
+    const wrapper = mount(SendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+
+    expect(mediaSession.playbackState).toBe("none");
+    wrapper.unmount();
+  });
+
   it("limits built-in-only controls to the web player", () => {
     webPlayer.browserControlsMode = BrowserMediaControlsMode.WEB_PLAYER;
     apiMock.players["web-player"].playback_state = PlaybackState.PAUSED;
@@ -984,6 +1139,7 @@ describe("SendspinPlayer MediaSession", () => {
 
   it("targets the selected player when that mode is enabled", () => {
     webPlayer.browserControlsMode = BrowserMediaControlsMode.ACTIVE_PLAYER;
+    apiMock.players["active-player"] = storeMock.activePlayer!;
 
     const wrapper = mount(SendspinPlayer, {
       props: { playerId: "web-player" },
@@ -1214,7 +1370,7 @@ describe("SendspinPlayer MediaSession", () => {
   });
 });
 
-function getAudioUnlockHandler(): () => boolean {
+function getAudioUnlockHandler(): WebPlayerAudioUnlock {
   const handler = mockRegisterWebPlayerAudioUnlock.mock.calls.at(-1)?.[0];
   if (!handler) throw new Error("Audio unlock handler was not registered");
   return handler;
@@ -1319,7 +1475,7 @@ describe("SendspinPlayer silent audio on desktop", () => {
     vi.unstubAllGlobals();
   });
 
-  it("backs the web player's media session with the silent audio", () => {
+  it("backs the web player's media session with the silent audio", async () => {
     const playSpy = vi
       .spyOn(HTMLMediaElement.prototype, "play")
       .mockResolvedValue();
@@ -1327,8 +1483,24 @@ describe("SendspinPlayer silent audio on desktop", () => {
     const wrapper = mount(DesktopSendspinPlayer, {
       props: { playerId: "web-player" },
     });
+    await nextTick();
 
     expect(playSpy).toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("keeps the silent audio paused when mounted while paused", async () => {
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue();
+    apiMock.players["web-player"].playback_state = PlaybackState.PAUSED;
+
+    const wrapper = mount(DesktopSendspinPlayer, {
+      props: { playerId: "web-player" },
+    });
+    await nextTick();
+
+    expect(playSpy).not.toHaveBeenCalled();
     wrapper.unmount();
   });
 });

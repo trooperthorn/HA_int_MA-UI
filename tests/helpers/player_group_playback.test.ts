@@ -15,6 +15,7 @@ import {
   type PlayerGroupPlaybackDialogEvent,
 } from "@/plugins/eventbus";
 import { playerQueue } from "../fixtures/playerQueue";
+import { queueItem } from "../fixtures/queueItem";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { apiMock, callbacks, storeMock, unsubscribe } = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ const { apiMock, callbacks, storeMock, unsubscribe } = vi.hoisted(() => ({
   callbacks: [] as CallableFunction[],
   storeMock: {
     activePlayerId: undefined as string | undefined,
+    companionPlayerId: undefined as string | undefined,
   },
   unsubscribe: vi.fn(),
 }));
@@ -52,6 +54,7 @@ function createPlayer(overrides: Partial<Player> = {}): Player {
     group_members: ["leader", "child"],
     synced_to: null,
     active_source: "leader",
+    output_protocols: [],
     ...overrides,
   } as Player;
 }
@@ -73,6 +76,7 @@ function setActiveGroup(state = PlaybackState.PLAYING) {
     [leader.player_id]: playerQueue({
       queue_id: leader.player_id,
       state,
+      current_item: queueItem({ queue_id: leader.player_id }),
     }),
   };
   return { child, leader };
@@ -96,6 +100,7 @@ describe("player group playback", () => {
       return unsubscribe;
     });
     storeMock.activePlayerId = undefined;
+    storeMock.companionPlayerId = undefined;
     dialogEvent = undefined;
     eventbus.on("playerGroupPlaybackDialog", captureDialog);
   });
@@ -115,9 +120,20 @@ describe("player group playback", () => {
       expect(dialogEvent).toMatchObject({
         change: "remove",
         playerName: leader.name,
+        isThisDevice: false,
       });
     },
   );
+
+  it("tells the dialog when the player is this device", () => {
+    const { leader } = setActiveGroup();
+    storeMock.companionPlayerId = leader.player_id;
+
+    expect(requestGroupPlaybackConfirmation(leader, "remove", vi.fn())).toBe(
+      true,
+    );
+    expect(dialogEvent).toMatchObject({ isThisDevice: true });
+  });
 
   it("does not ask when the server cannot transfer playback", () => {
     const { child, leader } = setActiveGroup(PlaybackState.IDLE);
@@ -166,6 +182,7 @@ describe("player group playback", () => {
     apiMock.queues[child.player_id] = playerQueue({
       queue_id: child.player_id,
       state: PlaybackState.PLAYING,
+      current_item: queueItem({ queue_id: child.player_id }),
     });
     callbacks[0]();
     await Promise.resolve();
@@ -173,6 +190,55 @@ describe("player group playback", () => {
     expect(storeMock.activePlayerId).toBe(child.player_id);
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
+
+  it("follows a paused queue to the leader that received it", async () => {
+    const { child, leader } = setActiveGroup(PlaybackState.PAUSED);
+    storeMock.activePlayerId = leader.player_id;
+    requestGroupPlaybackConfirmation(leader, "remove", vi.fn());
+    await dialogEvent?.onKeepPlaying();
+
+    child.synced_to = null;
+    apiMock.queues[leader.player_id] = playerQueue({
+      queue_id: leader.player_id,
+    });
+    apiMock.queues[child.player_id] = playerQueue({
+      queue_id: child.player_id,
+      active: false,
+      state: PlaybackState.IDLE,
+      current_item: queueItem({ queue_id: child.player_id }),
+    });
+    callbacks[0]();
+    await Promise.resolve();
+
+    expect(storeMock.activePlayerId).toBe(child.player_id);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["another item", queueItem({ queue_id: "child", queue_item_id: "item-2" })],
+    ["no item", null],
+  ])(
+    "does not follow a member whose own queue holds %s",
+    async (_case, currentItem) => {
+      const { child, leader } = setActiveGroup();
+      storeMock.activePlayerId = leader.player_id;
+      requestGroupPlaybackConfirmation(leader, "remove", vi.fn());
+      await dialogEvent?.onKeepPlaying();
+
+      child.synced_to = null;
+      child.active_source = child.player_id;
+      apiMock.queues[child.player_id] = playerQueue({
+        queue_id: child.player_id,
+        state: PlaybackState.PLAYING,
+        current_item: currentItem,
+      });
+      callbacks[0]();
+      await Promise.resolve();
+
+      expect(storeMock.activePlayerId).toBe(leader.player_id);
+      expect(unsubscribe).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not override a newer player selection", async () => {
     const { child, leader } = setActiveGroup();

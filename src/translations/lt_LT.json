@@ -61,7 +61,6 @@
     "playlist": "Grojaraštis",
     "playlist_tracks": "Grojaraščio takeliai",
     "playlists": "Grojaraščiai",
-    "provider_details": "Paslaugų teikėjo duomenys",
     "queue": "Eilė",
     "queue_clear": "Išvalyti eilę",
     "queue_delete": "Ištrinti elementą",
@@ -79,29 +78,14 @@
     "search": "Paieška",
     "settings": {
         "add_new": "Pridėti naują",
-        "add_provider": "Pridėti naują tiekėją",
-        "advanced_settings": "Išplėstiniai nustatymai",
-        "check_docs": "Peržiūrėkite dokumentaciją",
-        "config_player": "Konfigūruoti grotuvą: {0}",
-        "configure": "Konfigūruoti",
         "delete": "Ištrinti",
         "disable": "Išjungti",
         "documentation": "Dokumentacija",
         "enable": "Įjungti",
         "enable_player": "Įjungti šį grotuvą",
-        "enable_provider": "Įgalinti šį teikėjo įrašą",
-        "enabled": "Įjungti",
         "invalid_input": "Įvestis neteisinga",
         "metadataproviders": "Metaduomenų tiekėjai",
-        "musicproviders": "Muzikos tiekėjai",
-        "need_help_setup_provider": "Reikia pagalbos nustatant šį tiekėją?",
-        "no_providers": "Nėra sukonfigūruotų muzikos tiekėjų",
-        "no_providers_detail": "Pradėkite naudotis Music Assistant pridėdami muzikos tiekėjus žemiau.",
-        "not_loaded": "Paslaugų teikėjas (dar) neįkeltas",
-        "player_address": "Adresas",
         "player_disabled": "Šis grotuvas yra išjungtas",
-        "player_id": "Grotuvo ID",
-        "player_model": "Modelis",
         "player_name": "Pasirinktinis grotuvo vardas",
         "player_not_available": "Šis grotuvas (dar) nepasiekiamas",
         "player_provider": "Tiekėjas",
@@ -109,18 +93,14 @@
         "player_type_label": "Grotuvo tipas",
         "playerproviders": "Grotuvų tiekėjai",
         "players": "Grotuvai",
-        "pluginproviders": "Įskiepių tiekėjai",
         "provider_disabled": "Šis teikėjo įrašas yra išjungtas",
         "provider_name": "Šio teikėjo įrašo pasirinktinis pavadinimas",
-        "providers": "Paslaugų teikėjai",
         "reload": "Perkrauti",
         "save": "Išsaugoti",
         "settings": "Nustatymai",
         "sync": "Sinchronizuoti dabar",
         "sync_running": "Šis tiekėjas dabar sinchronizuojamas",
-        "core_modules": "Pagrindiniai moduliai",
         "server_info": "Serverio informacija",
-        "server_id": "Serverio ID",
         "server_version": "Serverio versija",
         "server_as_addon": "Home Assistant priedas",
         "artists_in_library": "Menininkai bibliotekoje",
@@ -129,12 +109,9 @@
         "playlists_in_library": "Grojaraščiai bibliotekoje",
         "radio_in_library": "Radijas bibliotekoje",
         "download_log": "Atsisiųsti žurnalo failą",
-        "edit_group_members": "Redaguoti grupės narius",
-        "add_new_provider_button": "Pridėti {0} paslaugų teikėją",
         "add_group_player": "Pridėti grupės grotuvą",
         "group_members": "Grupės nariai",
         "default": "numatytasis",
-        "provider_depends_on_confirm": "Prieš nustatymą {0}, jums reikia turėti {1} Paslaugų teikėjas sukonfigūruotas, ar norite tai padaryti dabar?",
         "theme": {
             "label": "Tema",
             "options": {
@@ -176,23 +153,13 @@
                 "bg_BG": "Bulgarų"
             }
         },
-        "no_music_providers": "Nėra sukonfigūruotų muzikos tiekėjų",
-        "no_music_providers_detail": "Pradėkite naudotis Music Assistant pridėdami muzikos paslaugų tiekėjus.",
-        "no_player_providers": "Nėra sukonfigūruotų grotuvų tiekėjų",
-        "no_player_providers_detail": "Konfigūruokite grotuvų teikėjus, kad pasirinktumėte įrenginius, kuriuose Music Assistant gali atkurti jūsų muziką.",
-        "dynamic_members": {
-            "label": "Dinaminės grupės nariai",
-            "description": "Leisti nariams (laikinai) dinamiškai prisijungti prie grupės \/ iš jos išeiti, kad grupė veiktų daugmaž taip pat, kaip rankiniu būdu sinchronizuojant grotuvus, o pagrindinis skirtumas yra tas, kad grupės grotuvai laikys eilę."
-        },
         "dsp": {
-            "configure_on": "DSP konfigūravimas: {name}",
             "disabled_message": "DSP šiuo metu išjungtas. Įjunkite jį naudodami aukščiau esantį jungiklį.",
             "input": "Įvestis",
             "output": "Išvestis",
             "filter": {
                 "add": "Pridėti filtrą",
-                "type": "Filtro tipas",
-                "new": "Naujas {type}"
+                "type": "Filtro tipas"
             },
             "move_up": "Perkelti aukštyn",
             "move_down": "Perkelti žemyn",
@@ -253,22 +220,6 @@
                 "remove_confirm": "Ar tikrai norite pašalinti šį DSP išankstinį nustatymą?"
             }
         },
-        "dsp_note_multi_device_group": {
-            "label": "DSP galite konfigūruoti kiekvienam grotuvui atskirai."
-        },
-        "dsp_note_multi_device_group_unsupported": {
-            "label": "Šio tipo grupės nepalaiko DSP, kai grojama keliuose įrenginiuose."
-        },
-        "add_group_player_desc_universal": "Sukūrę universalią grotuvų grupę, galite sugrupuoti grotuvus iš skirtingų tiekėjų \/ ekosistemų. \n Tai platins tą patį garso įrašą visiems nariams (bet ne sinchronizuotai).",
-        "edit_provider": "Redaguoti teikėją: {0}",
-        "metadata": "Metaduomenys",
-        "metadataprovider": "Metaduomenų teikėjas",
-        "music": "Muzika",
-        "musicprovider": "Muzikos teikėjas",
-        "player": "Grotuvas",
-        "playerprovider": "Grotuvų tiekėjas",
-        "plugin": "Įskiepis",
-        "pluginprovider": "Įskiepio teikėjas",
         "providers_total": "{0} bendras tiekėjas{1}",
         "stage": {
             "label": "Scenoje",
@@ -285,11 +236,7 @@
             "label": "Priverstinai naudoti mobilųjį išdėstymą",
             "description": "Priverstinai naudokite mobilųjį išdėstymą (su meniu naršymu apačioje), net ir didesniuose ekranuose."
         },
-        "providers_description": "Tvarkykite savo muzikos šaltinius, grotuvų tiekėjus ir papildinius",
         "players_description": "Garso išvesties įrenginių konfigūravimas ir valdymas",
-        "frontend_description": "Tinkinkite vartotojo sąsajos temą ir išvaizdą",
-        "provider_type": "Tipas",
-        "onboarding_title": "Sveiki atvykę į Music Assistant!",
         "profile_description": "Tvarkykite asmeninius paskyros nustatymus ir nuostatas",
         "users": "Vartotojai",
         "users_description": "Tvarkyti naudotojų paskyras, vaidmenis ir leidimus",
@@ -306,55 +253,41 @@
         "bug_reports": "Klaidų ataskaitos",
         "discussion_forums": "Diskusijų forumai",
         "license": "Licencija",
-        "open_home_foundation": "Atvirų namų fondas",
         "proud_part_of": "Didžiuojasi savo dalimi",
         "core_module": {
             "cache": {
-                "name": "Talpykla",
-                "description": "Pagrindinio modulio, kuris tvarko duomenų kaupimą talpykloje visoje programoje, konfigūracija"
+                "name": "Talpykla"
             },
             "metadata": {
-                "name": "Metaduomenys",
-                "description": "Pagrindinio metaduomenų valdymo modulio konfigūracija"
+                "name": "Metaduomenys"
             },
             "music": {
-                "name": "Muzika",
-                "description": "Pagrindinio muzikos (bibliotekos) valdymo modulio konfigūracija"
+                "name": "Muzika"
             },
             "players": {
-                "name": "Grotuvai",
-                "description": "Pagrindinio grotuvo valdymo modulio konfigūracija"
+                "name": "Grotuvai"
             },
             "player_queues": {
-                "name": "Grotuvo eilės",
-                "description": "Pagrindinio grotuvo eilių valdymo modulio konfigūracija"
-            },
-            "remote_access": {
-                "name": "Nuotolinė prieiga",
-                "description": "Įgalina nuotolinę prieigą prie jūsų Music Assistant serverio"
+                "name": "Grotuvo eilės"
             },
             "streams": {
-                "name": "Srautai",
-                "description": "Garso srautinio perdavimo ir apdorojimo modulio konfigūracija"
+                "name": "Srautai"
             },
             "webserver": {
-                "name": "Žiniatinklio serveris",
-                "description": "Žiniatinklio serverio ir API konfigūracija"
+                "name": "Žiniatinklio serveris"
             }
         },
         "remote_access": "Nuotolinė prieiga",
         "remote_access_description": "Saugi prieiga prie Music Assistant iš bet kurios vietos",
-        "remote_access_title": "Saugi nuotolinė prieiga",
         "remote_access_explanation_intro": "Nuotolinė prieiga leidžia saugiai prisijungti prie Music Assistant serverio iš bet kurios pasaulio vietos.",
-        "remote_access_explanation_ha_cloud": "Norint gauti geriausią patirtį ir patikimumą, reikalinga Home Assistant Cloud prenumerata.",
+        "remote_access_explanation_ha_cloud": "Norint gauti geriausią patirtį ir patikimumą, reikalinga Home Assistant Link prenumerata.",
         "remote_access_feature_webrtc": "Paremta WebRTC technologija, skirta „peer-to-peer“ ryšiams",
         "remote_access_feature_encrypted": "Nuo galo iki galo užšifruota – jūsų duomenys lieka privatūs",
         "remote_access_feature_no_port_forwarding": "Nereikia prievadų peradresavimo ar VPN",
-        "remote_access_mode_optimized": "Optimizuotas režimas (HA debesis)",
+        "remote_access_mode_optimized": "Optimizuotas režimas (HA Link)",
         "remote_access_mode_basic": "Veikia pagrindiniu režimu",
-        "remote_access_mode_optimized_description": "Naudojami Home Assistant Cloud STUN\/TURN serveriai, siekiant optimalaus našumo. Patikimai veikia visose tinklo konfigūracijose.",
-        "remote_access_mode_basic_description": "Naudojami viešieji STUN serveriai. Tai gali neveikti sudėtingose tinklo konfigūracijose. Norėdami gauti geriausią patirtį, atnaujinkite į Home Assistant Cloud.",
-        "remote_access_upgrade_to_optimized": "Atnaujinkite į Home Assistant Cloud",
+        "remote_access_mode_basic_description": "Naudojami viešieji STUN serveriai. Tai gali neveikti sudėtingose tinklo konfigūracijose. Norėdami gauti geriausią patirtį, atnaujinkite į Home Assistant Link.",
+        "remote_access_upgrade_to_optimized": "Atnaujinkite į Home Assistant Link",
         "remote_access_status": "Nuotolinės prieigos būsena",
         "remote_access_enabled": "Nuotolinė prieiga įjungta",
         "remote_access_disabled": "Nuotolinė prieiga išjungta",
@@ -380,15 +313,11 @@
         "remote_access_disabled_success": "Nuotolinė prieiga buvo išjungta",
         "remote_access_signaling_server_description": "Signalizacijos serveris debesyje, kurį talpina Open Home Foundation.",
         "remote_access_protocol_basic": "WebRTC su viešaisiais STUN serveriais (gali neveikti sudėtingose tinklo konfigūracijose).",
-        "remote_access_protocol_optimized": "WebRTC su optimizuotais STUN\/TURN serveriais iš Home Assistant Cloud (veikia visose tinklo konfigūracijose).",
+        "remote_access_protocol_optimized": "WebRTC su optimizuotais STUN\/TURN serveriais iš Home Assistant Link (veikia visose tinklo konfigūracijose).",
         "remote_access_encryption_description": "Išsamus šifravimas naudojant DTLS-SRTP užtikrina, kad jūsų duomenys išliktų privatūs ir saugūs.",
-        "frontend": "Vartotojo sąsaja",
-        "players_count": "{0} grotuvas{1}",
-        "one_player": "1 grotuvas",
         "view_players": "Peržiūrėti grotuvus",
         "players_total": "{0} bendras grotuvas{1}",
         "api_docs": "API dokumentacija",
-        "no_group_providers": "Šiuo metu neturite jokių tiekėjų, kurie palaikytų grupių kūrimą",
         "provider_codeowners": "Šį teikėją teikia \/ prižiūri",
         "provider_credits": "Įgalino",
         "category": {
@@ -396,14 +325,6 @@
             "protocol_settings": "Išvesties protokolas(-ai)",
             "options": "Grotuvo parinktys"
         },
-        "onboarding_subtitle": "Pradėkime prijungdami muzikos šaltinius ir garso įrenginius.",
-        "onboarding_music_title": "Muzika",
-        "onboarding_music_desc": "Prijunkite savo transliacijos paslaugas, tokias kaip Spotify, Tidal arba vietinę muzikos biblioteką.",
-        "onboarding_add_music": "Pridėti muziką",
-        "onboarding_player_title": "Grotuvai",
-        "onboarding_player_desc": "Prijunkite garsiakalbius ir įrenginius, pvz., Sonos, Chromecast arba AirPlay.",
-        "onboarding_add_player": "Pridėti grotuvus",
-        "onboarding_footer": "Šiame nustatymų puslapyje visada galite pridėti daugiau paslaugų teikėjų.",
         "remote_access_qr_code": "QR kodas",
         "remote_access_qr_code_description": "Nuskaitykite telefono kamera, kad galėtumėte akimirksniu prisijungti.",
         "reset_to_defaults": "Atkurti numatytuosius nustatymus",
@@ -424,7 +345,6 @@
             "description": "Leisti valdyti atkūrimą naudojant naršyklėje integruotus medijos valdiklius (pvz., medijos klavišus klaviatūroje)."
         },
         "settings_saved": "Nustatymai sėkmingai išsaugoti",
-        "protocol_disabled_message": "Įjunkite šį protokolą, kad galėtumėte konfigūruoti jo nustatymus",
         "protocol_no_settings": "Šis išvesties protokolas neturi jokios papildomos konfigūracijos",
         "protocol_no_settings_with_advanced": "Nustatymų nematyti. Įjunkite išplėstinius nustatymus, kad pamatytumėte daugiau konfigūravimo parinkčių.",
         "show_advanced_settings": "Rodyti išplėstinius nustatymus",
@@ -437,7 +357,6 @@
                 "right": "Dešinė"
             }
         },
-        "add_group_player_desc_sync": "Sukurkite nuolatinę grotuvų, kuriuos galima sinchronizuoti tarpusavyje, grupę. Leidžiant muziką per šią grupę, jos grotuvai bus automatiškai sinchronizuojami.",
         "genre_management": "Žanrų valdymas",
         "genre_management_description": "Tvarkyti numatytuosius žanrus ir atkurti numatytuosius žanrų nustatymus",
         "restore_missing_defaults": "Atkurti trūkstamus numatytuosius nustatymus",
@@ -451,21 +370,6 @@
         "restore_all_present": "Visi numatytieji žanrai jau yra.",
         "full_restore_success": "Visiškas atkūrimas baigtas. {0} atkurtas numatytasis (-ieji) žanras (-ai).",
         "genre_statistics": "Žanrų bibliotekos administravimas",
-        "total_genres": "Iš viso žanrų",
-        "view_all_genres": "Peržiūrėti visus žanrus",
-        "background_scanner": "Fono skaitytuvas",
-        "background_scanner_description": "Automatiškai susieja takelius, albumus ir atlikėjus su žanrais.",
-        "scanner_status": "Skaitytuvo būsena",
-        "scanner_running": "Bėgimas...",
-        "scanner_idle": "Neveikimo režimas",
-        "last_scan": "Paskutinis nuskaitymas",
-        "last_scan_mapped": "Pažymėti elementai (paskutinio nuskaitymo metu)",
-        "scan_now": "Nuskaityti dabar",
-        "scan_triggered": "Žanro nuskaitymas sėkmingai pradėtas.",
-        "scan_already_running": "Žanrų nuskaitymas jau vyksta.",
-        "scan_never": "Niekada",
-        "scanner_status_failed": "Nepavyko gauti skaitytuvo būsenos",
-        "scan_trigger_failed": "Nepavyko paleisti žanro nuskaitymo",
         "restore_defaults_failed": "Nepavyko atkurti numatytųjų žanro nustatymų",
         "full_restore_failed": "Nepavyko visiškai atkurti žanro",
         "error_loading_genres": "Įkeliant žanrus įvyko klaida",
@@ -476,38 +380,15 @@
         "add_plugin_provider": "Pridėti papildinį",
         "music_sources": "Muzikos šaltiniai",
         "plugins": "Įskiepiai",
-        "music_providers_description": "Tvarkykite savo muzikos transliacijos paslaugas ir vietines bibliotekas",
         "player_providers_description": "Garso išvesties įrenginių teikėjų konfigūravimas",
-        "metadata_providers_description": "Tvarkyti metaduomenų teikėjus, skirtus iliustracijoms ir papildomai informacijai",
         "plugin_providers_description": "Tvarkyti papildinius, kurie išplečia Music Assistant funkcijas",
         "restore_genres": "Atkurti žanrus",
-        "scan_ago": "{0} prieš",
         "genre_statistics_description": "Naršykite ir filtruokite visus savo bibliotekos žanrus. Žanrus galima pašalinti ir atkurti visame pasaulyje.",
-        "excluded_genres": "Išskirti žanrai",
-        "excluded_genres_description": "Čia išvardyti žanrai yra visuotinai pašalinti iš jūsų bibliotekos ir nebus rodomi jokiuose rodiniuose.",
         "genre_table_rows_per_page": "Eilučių puslapyje",
-        "genre_table_page_info": "{0}–{1} iš {2}",
         "missing_players_hint": "Trūksta grotuvų? {0}",
         "add_player_providers": "Pridėti daugiau grotuvų tiekėjų",
         "add_audio_analysis_provider": "Pridėti garso analizės teikėją",
         "audio_analysis_providers": "Garso analizė",
-        "audio_analysis_providers_description": "Tvarkykite garso įrašus analizuojančius paslaugų teikėjus",
-        "audio_analysis": "Garso analizė",
-        "sendspin_static_delay": {
-            "label": "Statinio atkūrimo vėlavimas (ms)",
-            "description": "Poslinkis milisekundėmis, kad šis grotuvas būtų sinchronizuotas su kitais grotuvais. Padidinkite, jei garsas grojamas per vėlai, pavyzdžiui, norint kompensuoti stiprintuvo, aktyvių garsiakalbių ar operacinės sistemos delsą."
-        },
-        "audio_analysis_coverage": {
-            "title": "Garso analizės aprėptis",
-            "col_provider": "Teikėjas",
-            "col_coverage": "Aprėptis",
-            "col_pending": "Laukiama",
-            "col_stale": "Pasenęs",
-            "col_version": "Versija",
-            "unavailable": "nepasiekiamas",
-            "none": "—"
-        },
-        "audio_analysis_description": "Stebėkite garso analizės aprėptį tarp savo paslaugų teikėjų",
         "player_status": {
             "available": "Pasiekiamas"
         }
@@ -554,7 +435,6 @@
         "explicit": "Aiškus",
         "filter_library": "Įjungti\/išjungti filtrą bibliotekoje \/ mėgstamiausiems",
         "library": "Perjungti bibliotekoje \/ mėgstamiausius",
-        "linked": "Šis tiekėjo elementas yra susietas su dabartine elemento informacija.",
         "refresh": "Atnaujinti prekių sąrašą",
         "refresh_new_content": "Naujas turinys pasiekiamas, spustelėkite, kad atnaujintumėte sąrašą",
         "search": "Rodyti \/ slėpti paieškos įvestį",
@@ -597,7 +477,6 @@
     "check_item_on_provider": "Patikrinkite {0} įjungta {1}",
     "check_item_in_library": "Patikrinkite {0} bibliotekoje",
     "media_details": "Media informacija",
-    "mapped_providers": "Paslaugų teikėjo duomenys",
     "item_in_library": "Šis elementas yra bibliotekoje",
     "back": "Atgal",
     "recently_played": "Neseniai leista",
@@ -612,7 +491,6 @@
     "view": {
         "list": "Sąrašo rodinys",
         "panel": "Nykščių rodinys",
-        "panel_compact": "Kompaktiškas nykščių rodinys",
         "discovery": "Atradimas"
     },
     "play_replace": "Leisti dabar (išvalyti eilę)",
@@ -714,8 +592,6 @@
         "setup_failed": "Sąranka nepavyko. Bandykite dar kartą.",
         "setup_error": "Sąrankos metu įvyko klaida",
         "profile": "Profilis",
-        "account_settings": "Paskyros nustatymai",
-        "manage_your_profile_info": "Tvarkykite savo profilio informaciją ir nustatymus",
         "change_password": "Keisti slaptažodį",
         "update_your_password": "Atnaujinkite savo paskyros slaptažodį",
         "old_password": "Dabartinis slaptažodis",
@@ -777,7 +653,6 @@
         "change_role": "Keisti vaidmenį",
         "avatar_url": "Avataro URL",
         "avatar_url_hint": "Įveskite avataro paveikslėlio URL",
-        "change_avatar": "Keisti avatarą",
         "profile_updated": "Profilis sėkmingai atnaujintas",
         "ingress_password_note": "Kai prie Music Assistant prisijungiate ne per Home Assistant, jums reikės šio slaptažodžio prisijungimui.",
         "copy_new_token_hint": "Nukopijuokite prieigos raktą. Jis daugiau nebus rodomas.",
@@ -785,12 +660,8 @@
         "token_copy_failed": "Nepavyko nukopijuoti prieigos rakto į iškarpinę",
         "player_filter": "Grotuvo filtras",
         "player_filter_hint": "Apriboti šio naudotojo prieigą tik prie pasirinktų grotuvų. Palikite tuščią, jei norite, kad visi grotuvai turėtų visišką prieigą.",
-        "provider_filter": "Muzikos teikėjo filtras",
-        "provider_filter_hint": "Apriboti šio naudotojo prieigą tik prie pasirinktų muzikos teikėjų. Palikite tuščią, jei norite visiškos prieigos prie visų muzikos teikėjų.",
         "no_players_selected": "Visi grotuvai (be apribojimų)",
-        "no_providers_selected": "Visi tiekėjai (be apribojimų)",
         "select_players": "Pasirinkite grotuvus",
-        "select_providers": "Pasirinkite tiekėjus",
         "save_changes": "Išsaugoti pakeitimus",
         "update_password": "Atnaujinti slaptažodį",
         "guest_role": "Svečias"
@@ -853,7 +724,6 @@
     "remove_provider_mapping_confirm": "Ar tikrai norite pašalinti šį tiekėjo susiejimą? Tai atsieis elementą nuo dabartinių elemento duomenų. Jis gali vėl atsirasti, jei iš naujo nuskaitysite visus atitikmenis tiekėjams.",
     "map_provider_mapping": "Susieti šį teikėjo įrašą su dabartiniu elementu",
     "player_tip": {
-        "selected_player": "Pasirinktas grotuvas",
         "currently_playing": "Šiuo metu leidžiama per",
         "click_to_change": "Spustelėkite žemiau, kad pakeistumėte išvesties įrenginį"
     },
@@ -865,7 +735,6 @@
     "narrators": "Pasakotojai",
     "queue_move_end": "Perkelti į pabaigą",
     "discover": "Atraskite",
-    "save_queue_as_playlist": "Išsaugoti eilę kaip grojaraštį",
     "playlist_created": "Grojaraštis sukurtas",
     "open_playlist": "Atidaryti grojaraštį",
     "add": "Pridėti",
@@ -921,9 +790,7 @@
     "link_to_genre_success": "Sėkmingai susieta su žanru",
     "link_to_genre_failed": "Nepavyko susieti su žanru",
     "player_options": {
-        "open": "Atidaryti grotuvo parinktis",
-        "settable": "Keičiamos grotuvo {0} parinktys",
-        "read_only": "Žaidėjo parinktys, skirtos tik skaitymui {0}"
+        "open": "Atidaryti grotuvo parinktis"
     },
     "select_sound_mode": "Pasirinkite garso režimą",
     "refresh": "Atnaujinti",

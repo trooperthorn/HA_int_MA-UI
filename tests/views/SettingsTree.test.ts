@@ -35,8 +35,6 @@ vi.mock("@/plugins/auth", () => ({
   },
 }));
 
-vi.mock("@/plugins/api/helpers", () => ({ requireServerVersion: () => true }));
-
 // the scopes that separate an admin from a member for the sections asserted below
 const ADMIN_SCOPES = new Set([
   "config.core.write",
@@ -58,9 +56,6 @@ vi.mock("vue-i18n", () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
 
-vi.mock("@/components/Icon.vue", () => ({
-  default: { name: "Icon", props: ["icon"], template: "<i />" },
-}));
 vi.mock("@/components/ProviderIcon.vue", () => ({
   default: { name: "ProviderIcon", props: ["domain"], template: "<i />" },
 }));
@@ -105,17 +100,18 @@ describe("SettingsTree", () => {
     ]);
   });
 
-  it("lists every section an admin may open, with sources, modules and frontend pages under them", async () => {
+  it("lists every section an admin may open, with sources, modules, menu pages and frontend pages under them", async () => {
     mocks.route.name = "frontendlibraryview";
     const wrapper = mountTree();
     await flushPromises();
 
     const seen = labels(wrapper);
-    expect(seen[0]).toBe("settings.music_sources");
+    expect(seen[0]).toBe("settings.catalog.title");
+    expect(seen).toContain("settings.music");
     expect(seen).toContain("settings.system");
     expect(seen).toContain("auth.user_management");
-    // the frontend branch is open because the route sits in it
-    expect(seen).toContain("settings.appearance");
+    // the interface branch of the profile is open because the route sits in it
+    expect(seen).toContain("auth.profile_pages.interface");
     expect(seen).toContain("settings.library_view.title");
     expect(seen).toContain("settings.keyboard.title");
     expect(wrapper.find(".settings-tree__row--active").text()).toContain(
@@ -125,7 +121,7 @@ describe("SettingsTree", () => {
     expect(seen).not.toContain("Spotify");
 
     await wrapper
-      .find("[data-node='music_providers'] .settings-tree__chevron")
+      .find("[data-node='music'] .settings-tree__chevron")
       .trigger("click");
     expect(labels(wrapper)).toContain("Spotify");
     expect(labels(wrapper)).not.toContain("Tidal");
@@ -162,7 +158,7 @@ describe("SettingsTree", () => {
     const seen = labels(wrapper);
     expect(seen).not.toContain("settings.system");
     expect(seen).not.toContain("auth.user_management");
-    expect(seen).toContain("settings.frontend");
+    expect(seen).toContain("auth.profile");
     expect(mocks.getCoreConfigs).not.toHaveBeenCalled();
   });
 });

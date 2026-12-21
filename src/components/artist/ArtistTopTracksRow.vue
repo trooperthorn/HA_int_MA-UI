@@ -1,73 +1,53 @@
 <template>
-  <section
-    class="artist-top-tracks"
-    :class="{ 'artist-top-tracks--with-latest': showLatestRelease }"
-  >
-    <div v-if="showLatestRelease" class="artist-top-tracks__latest">
-      <h2 class="artist-top-tracks__title">{{ $t("latest_release") }}</h2>
-      <EditorialMediaCard
-        :item="latestRelease!"
-        :parent-item="artist"
-        fluid
-        :is-available="itemIsAvailable(latestRelease!)"
-      >
-        <template #art-overlay>
-          <span class="artist-top-tracks__art-scrim"></span>
-          <span v-if="latestReleaseYear" class="artist-top-tracks__year">{{
-            latestReleaseYear
-          }}</span>
-        </template>
-        <template #subtitle>{{ latestReleaseSubtitle }}</template>
-      </EditorialMediaCard>
-    </div>
-
+  <section class="artist-top-tracks">
     <div class="artist-top-tracks__main">
       <div class="artist-top-tracks__head">
-        <div
-          v-hold="onHold"
-          class="artist-top-tracks__titles"
-          @touchstart.passive="onTouchStart"
-          @click.capture="swallowClickAfterHold"
+        <DetailSectionTitle
+          :title="
+            $t(
+              recentLibrary
+                ? 'artist_recent_library_tracks'
+                : 'artist_toptracks',
+            )
+          "
+          @edit-rows="emit('edit-rows')"
         >
-          <h2 class="artist-top-tracks__title">
-            {{
-              $t(
-                recentLibrary
-                  ? "artist_recent_library_tracks"
-                  : "artist_toptracks",
-              )
-            }}
-          </h2>
-          <span v-if="sourceLabel" class="artist-top-tracks__source">
-            <ProviderIcon
-              v-if="sourceDomain"
-              :domain="sourceDomain"
-              :size="12"
-            />
-            {{ sourceLabel }}
-          </span>
-        </div>
+          <RowSourceBadge
+            v-if="sourceLabel"
+            :label="sourceLabel"
+            :domain="sourceDomain"
+            :options="sourceOptions"
+            :selected="sourceValue"
+            @select="(source) => emit('select-source', source)"
+          />
+        </DetailSectionTitle>
         <RouterLink
-          v-if="libraryTrackCount"
+          v-if="artistTrackCount"
           :to="allTracksRoute"
           class="artist-top-tracks__more"
         >
-          {{ $t("n_in_library", { count: libraryTrackCount }) }}
+          {{
+            $t(viewTracksKey, artistTrackCount, {
+              named: { count: artistTrackCount },
+            })
+          }}
         </RouterLink>
       </div>
 
       <div class="artist-top-tracks__grid">
         <template v-if="shownTracks">
           <div
-            v-for="(track, index) in shownTracks"
+            v-for="track in shownTracks"
             :key="track.uri"
             v-hold="(e: Event) => onTrackHold(e, track)"
-            class="artist-top-tracks__track"
+            class="artist-top-tracks__track group"
             :class="{
               'artist-top-tracks__track--playing': isNowPlaying(track),
             }"
+            :aria-busy="isResolving(track.uri) || undefined"
             role="button"
             tabindex="0"
+            @click.capture="swallowClickAfterTrackHold"
             @click="(e: MouseEvent) => onTrackClick(e, track)"
             @keydown.enter.self="(e: KeyboardEvent) => onTrackClick(e, track)"
             @keydown.space.self.prevent="
@@ -76,27 +56,51 @@
             @contextmenu.prevent="(e: MouseEvent) => onTrackMenu(e, track)"
             @touchstart.passive="onTrackTouchStart"
           >
-            <span class="artist-top-tracks__index">
-              <Play
-                v-if="isNowPlaying(track)"
-                :size="15"
-                fill="currentColor"
-                :stroke-width="0"
+            <span class="artist-top-tracks__art relative">
+              <MediaItemThumb
+                :item="track"
+                :size="40"
+                :class="{
+                  'opacity-55 grayscale': isUnmatchedExternalItem(track),
+                }"
               />
-              <template v-else>{{ index + 1 }}</template>
-            </span>
-            <span class="artist-top-tracks__art">
-              <MediaItemThumb :item="track" :size="40" />
+              <ArtworkSpinner
+                v-if="isResolving(track.uri)"
+                spinner-class="size-4"
+              />
+              <RowPlayButton
+                v-if="canPlay(track)"
+                overlay
+                :label="playLabel(track)"
+                :disabled="playActionInProgress"
+                @click="(e: MouseEvent) => onPlayClick(e, track)"
+              />
             </span>
             <span class="artist-top-tracks__text">
-              <span class="artist-top-tracks__name">{{ track.name }}</span>
+              <span class="artist-top-tracks__name">
+                {{ track.name }}
+                <span v-if="track.version" class="artist-top-tracks__version"
+                  >({{ track.version }})</span
+                >
+              </span>
               <span class="artist-top-tracks__album">{{
                 albumLine(track)
               }}</span>
             </span>
+            <ExplicitBadge
+              v-if="isExplicit(track)"
+              class="artist-top-tracks__explicit"
+            />
             <span v-if="track.duration" class="artist-top-tracks__duration">{{
               formatDuration(track.duration)
             }}</span>
+            <RowPlayButton
+              v-if="canPlay(track)"
+              :item="track"
+              :label="playLabel(track)"
+              :disabled="playActionInProgress"
+              @click="(e: MouseEvent) => onPlayClick(e, track)"
+            />
             <button
               type="button"
               class="artist-top-tracks__menu"
@@ -105,6 +109,12 @@
             >
               <EllipsisVertical :size="16" />
             </button>
+          </div>
+          <div
+            v-if="shownTracks.length === 0 && emptyMessage"
+            class="artist-top-tracks__empty"
+          >
+            {{ emptyMessage }}
           </div>
         </template>
         <template v-else>
@@ -124,32 +134,43 @@
 </template>
 
 <script setup lang="ts">
-import EditorialMediaCard from "@/components/discover/EditorialMediaCard.vue";
+import ArtworkSpinner from "@/components/ArtworkSpinner.vue";
+import DetailSectionTitle from "@/components/details/DetailSectionTitle.vue";
+import ExplicitBadge from "@/components/details/ExplicitBadge.vue";
+import type { RowSource, SourceOption } from "@/components/details/rowRegistry";
+import RowSourceBadge from "@/components/details/RowSourceBadge.vue";
 import MediaItemThumb from "@/components/MediaItemThumb.vue";
-import ProviderIcon from "@/components/ProviderIcon.vue";
+import RowPlayButton from "@/components/RowPlayButton.vue";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   getEventPosition,
   useHoldToOpenMenu,
 } from "@/composables/useHoldToOpenMenu";
+import { usePlayActionInProgress } from "@/composables/usePlayActionInProgress";
+import { useResolvingItems } from "@/composables/useResolvingItems";
 import {
   handleMediaItemClick,
   handleMenuBtnClick,
+  handlePlayBtnClick,
 } from "@/helpers/media_item_actions";
+import { parseBool } from "@/helpers/parse";
 import { formatDuration } from "@/helpers/utils";
-import { itemIsAvailable } from "@/plugins/api/helpers";
 import {
-  AlbumType,
   PlaybackState,
   type Album,
   type Artist,
   type ItemMapping,
   type Track,
 } from "@/plugins/api/interfaces";
+import {
+  isExternalItem,
+  isUnmatchedExternalItem,
+  itemIsAvailable,
+} from "@/plugins/api/helpers";
 import { isPhoneSizedScreen } from "@/plugins/breakpoint";
-import { $t, canonicalizeLocale, i18n } from "@/plugins/i18n";
+import { $t } from "@/plugins/i18n";
 import { store } from "@/plugins/store";
-import { EllipsisVertical, Play } from "@lucide/vue";
+import { EllipsisVertical } from "@lucide/vue";
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
@@ -157,18 +178,26 @@ export interface Props {
   artist: Artist;
   // undefined while the row is still loading
   tracks?: Track[];
-  // provider name when a single provider feeds the row, nothing when aggregated
+  // source label for the row's badge, e.g. "In your library" or "On Spotify"
   sourceLabel?: string;
   // provider domain behind `sourceLabel`, for its icon
   sourceDomain?: string;
+  // the tracks are the newest library tracks, not a provider ranking
   recentLibrary?: boolean;
-  libraryTrackCount?: number;
-  latestRelease?: Album;
+  // the sources the row can switch to; makes the badge a picker when >1 offered
+  sourceOptions?: SourceOption[];
+  // the source currently feeding the row, highlighted in the picker
+  sourceValue?: RowSource;
+  // shown when the row has no tracks but stays mounted for its source picker
+  emptyMessage?: string;
+  // how many tracks the "view tracks" link leads to
+  artistTrackCount?: number;
 }
 const props = defineProps<Props>();
 
 const emit = defineEmits<{
   (e: "edit-rows"): void;
+  (e: "select-source", source: RowSource): void;
 }>();
 
 const DESKTOP_TRACKS = 9;
@@ -184,39 +213,12 @@ const skeletonCount = computed(() =>
   isPhone.value ? PHONE_TRACKS : DESKTOP_TRACKS,
 );
 
-// the latest release sits beside the track grid, which the phone layout has no
-// room for
-const showLatestRelease = computed(
-  () => !isPhone.value && !!props.latestRelease,
+// tracks from a non-library artist are that provider's, not the user's library
+const viewTracksKey = computed(() =>
+  props.artist.provider === "library"
+    ? "artist_view_library_tracks"
+    : "artist_view_tracks",
 );
-
-const latestReleaseYear = computed(() => releaseYear(props.latestRelease));
-
-const latestReleaseSubtitle = computed(() => {
-  const release = props.latestRelease;
-  if (!release) return "";
-  const parts: string[] = [];
-  if (release.album_type !== AlbumType.UNKNOWN) {
-    parts.push($t(`album_type.${release.album_type}`));
-  }
-  const released = releaseDate(release);
-  if (released) {
-    parts.push(
-      released.toLocaleDateString(
-        canonicalizeLocale(i18n.global.locale.value),
-        {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
-          timeZone: "UTC",
-        },
-      ),
-    );
-  } else if (release.year) {
-    parts.push(String(release.year));
-  }
-  return parts.join(" · ");
-});
 
 const allTracksRoute = computed<RouteLocationRaw>(() => ({
   name: "artistlisting",
@@ -227,15 +229,22 @@ const allTracksRoute = computed<RouteLocationRaw>(() => ({
   },
 }));
 
-const { onHold, onTouchStart, swallowClickAfterHold } = useHoldToOpenMenu(() =>
-  emit("edit-rows"),
-);
-
 const {
   onHold: onTrackHold,
   onTouchStart: onTrackTouchStart,
   swallowClickAfterHold: swallowClickAfterTrackHold,
 } = useHoldToOpenMenu<[Track]>((evt, track) => onTrackMenu(evt, track));
+
+const playActionInProgress = usePlayActionInProgress();
+
+const { isResolving } = useResolvingItems();
+
+// a track that is not available has nothing to play, whatever its flag says;
+// an external track is looked up when played
+const canPlay = (track: Track) =>
+  track.is_playable && (itemIsAvailable(track) || isExternalItem(track));
+
+const playLabel = (track: Track) => `${$t("play")} ${track.name}`;
 
 const isNowPlaying = function (track: Track): boolean {
   if (store.activePlayer?.playback_state != PlaybackState.PLAYING) return false;
@@ -249,14 +258,21 @@ const albumLine = function (track: Track): string {
   return year ? `${track.album.name} · ${year}` : track.album.name;
 };
 
+const isExplicit = function (track: Track): boolean {
+  return !!track.metadata && parseBool(track.metadata.explicit || false);
+};
+
 const onTrackClick = function (
   event: MouseEvent | KeyboardEvent,
   track: Track,
 ) {
-  if (swallowClickAfterTrackHold(event)) return;
   const x = "clientX" in event ? event.clientX : 0;
   const y = "clientY" in event ? event.clientY : 0;
   handleMediaItemClick(track, x, y, props.artist);
+};
+
+const onPlayClick = function (event: MouseEvent, track: Track) {
+  handlePlayBtnClick(track, event.clientX, event.clientY, props.artist);
 };
 
 const onTrackMenu = function (event: Event, track: Track) {
@@ -269,53 +285,11 @@ function releaseYear(album?: Album | ItemMapping | null): number | undefined {
   if (!album || !("year" in album)) return undefined;
   return album.year || undefined;
 }
-
-/** The album's parsed release date, when it has a valid one. */
-function releaseDate(album: Album): Date | undefined {
-  const released = album.metadata?.release_date;
-  if (!released) return undefined;
-  const parsed = new Date(released);
-  return isNaN(parsed.getTime()) ? undefined : parsed;
-}
 </script>
 
 <style scoped>
 .artist-top-tracks {
   padding: 26px 28px 28px;
-  display: grid;
-  gap: 28px;
-  align-items: start;
-}
-.artist-top-tracks--with-latest {
-  grid-template-columns: 184px minmax(0, 1fr);
-}
-.artist-top-tracks__latest {
-  width: 184px;
-}
-.artist-top-tracks__latest > .artist-top-tracks__title {
-  margin-bottom: 14px;
-}
-/* the card fills the column instead of carrying the shelf's tile padding */
-.artist-top-tracks__latest :deep(.ed-card) {
-  padding: 0;
-}
-.artist-top-tracks__art-scrim {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0.05) 0%,
-    rgba(0, 0, 0, 0.35) 60%,
-    rgba(0, 0, 0, 0.7) 100%
-  );
-}
-.artist-top-tracks__year {
-  position: absolute;
-  left: 12px;
-  bottom: 10px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #fff;
 }
 .artist-top-tracks__main {
   min-width: 0;
@@ -326,22 +300,6 @@ function releaseDate(album: Album): Date | undefined {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 14px;
-}
-.artist-top-tracks__titles {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.artist-top-tracks__title {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.4px;
-  color: rgb(var(--v-theme-on-background));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .artist-top-tracks__more {
   flex: none;
@@ -355,22 +313,12 @@ function releaseDate(album: Album): Date | undefined {
 .artist-top-tracks__more:focus-visible {
   text-decoration: underline;
 }
-.artist-top-tracks__source {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: rgba(var(--v-theme-on-surface), 0.12);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
 .artist-top-tracks__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(260px, calc((100% - 32px) / 3)), 1fr)
+  );
   grid-auto-rows: 56px;
   column-gap: 16px;
   min-height: 184px;
@@ -392,20 +340,6 @@ function releaseDate(album: Album): Date | undefined {
 }
 .artist-top-tracks__track--playing {
   background: rgba(var(--v-theme-on-surface), 0.08);
-}
-.artist-top-tracks__index {
-  width: 18px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  font-size: 13px;
-  color: rgba(var(--v-theme-on-surface), 0.6);
-  font-variant-numeric: tabular-nums;
-}
-.artist-top-tracks__track--playing .artist-top-tracks__index {
-  color: rgb(var(--v-theme-primary));
-  justify-content: center;
 }
 .artist-top-tracks__art {
   width: 40px;
@@ -430,6 +364,9 @@ function releaseDate(album: Album): Date | undefined {
 .artist-top-tracks__track--playing .artist-top-tracks__name {
   color: rgb(var(--v-theme-primary));
 }
+.artist-top-tracks__version {
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
 .artist-top-tracks__album {
   display: block;
   font-size: 12px;
@@ -437,6 +374,9 @@ function releaseDate(album: Album): Date | undefined {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.artist-top-tracks__explicit {
+  flex: none;
 }
 .artist-top-tracks__duration {
   font-size: 12px;
@@ -459,17 +399,20 @@ function releaseDate(album: Album): Date | undefined {
   height: 16px;
   flex: 1;
 }
+.artist-top-tracks__empty {
+  grid-column: 1 / -1;
+  align-self: center;
+  padding: 8px;
+  font-size: 14px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
 
 @media (max-width: 768px) {
   .artist-top-tracks {
     padding: 22px 16px 20px;
-    grid-template-columns: minmax(0, 1fr);
   }
   .artist-top-tracks__head {
     margin-bottom: 8px;
-  }
-  .artist-top-tracks__title {
-    font-size: 19px;
   }
   .artist-top-tracks__grid {
     grid-template-columns: minmax(0, 1fr);

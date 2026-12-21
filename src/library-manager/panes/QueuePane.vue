@@ -6,6 +6,28 @@
         {{ positionLabel }}
       </span>
       <TooltipProvider :delay-duration="300">
+        <Tooltip v-if="autoplayApplicable">
+          <TooltipTrigger as-child>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              class="queue-pane__button"
+              :class="{
+                'queue-pane__button--active': autoplayOn,
+                'queue-pane__button--locked': repeatLocked,
+              }"
+              :aria-pressed="autoplayOn"
+              :aria-disabled="repeatLocked"
+              :aria-label="$t('autoplay')"
+              @click="toggleAutoplay"
+            >
+              <AutoplayIcon :size="14" :active="autoplayOn" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {{ $t(autoplayTooltip) }}
+          </TooltipContent>
+        </Tooltip>
         <Tooltip>
           <TooltipTrigger as-child>
             <Button
@@ -43,6 +65,11 @@
       </TooltipProvider>
     </div>
 
+    <QueueContextBar
+      v-if="store.activePlayerQueue"
+      class="queue-pane__context"
+      :containers="playingFrom"
+    />
     <div v-if="!store.activePlayerQueue" class="queue-pane__empty">
       {{ $t("no_player") }}
     </div>
@@ -110,7 +137,6 @@
               </Button>
             </template>
           </div>
-          <QueueModeBanner v-if="row.divider === 'up_next'" />
           <QueueListItem
             v-if="row.item"
             :item="row.item"
@@ -149,13 +175,17 @@
           />
         </div>
       </div>
+      <QueueAutoplayFooter
+        v-if="totalItems"
+        :has-autoplay-items="hasAutoplayItems"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ListPlus, ListX, LocateFixed } from "@lucide/vue";
-import { computed, nextTick, ref, toRef, watch } from "vue";
+import { computed, ref, toRef } from "vue";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -164,9 +194,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import QueueListItem from "@/layouts/default/PlayerOSD/QueueListItem.vue";
-import QueueModeBanner from "@/layouts/default/PlayerOSD/QueueModeBanner.vue";
+import AutoplayIcon from "@/layouts/default/PlayerOSD/PlayerControlBtn/AutoplayIcon.vue";
+import QueueAutoplayFooter from "@/layouts/default/PlayerOSD/QueueAutoplayFooter.vue";
+import QueueContextBar from "@/layouts/default/PlayerOSD/QueueContextBar.vue";
 import { useFullscreenQueue } from "@/layouts/default/PlayerOSD/useFullscreenQueue";
-import { useUserPreferences } from "@/composables/userPreferences";
+import { useQueueModes } from "@/layouts/default/PlayerOSD/useQueueModes";
 import { clearUpNext } from "@/helpers/player_queue";
 import { currentQueueIndex } from "@/helpers/queue_position";
 import { api } from "@/plugins/api";
@@ -192,8 +224,9 @@ const {
   upNextCount,
   queueEnded,
   totalSize,
+  hasAutoplayItems,
+  playingFrom,
   measureRow,
-  remeasureRows,
   playerActive,
   hoveredMarqueeSync,
   requestBadgeColor,
@@ -207,14 +240,19 @@ const {
   rowOffset,
 } = useFullscreenQueue(ref(false), { visible: toRef(props, "visible") });
 
-// the "Up next" row holds the queue mode banner; collapsing it shrinks the
-// row, so the rows below it move up once the change has rendered
-const { getPreference } = useUserPreferences();
-const bannerCollapsed = getPreference<boolean>(
-  "queueModeBannerCollapsed",
-  false,
-);
-watch(bannerCollapsed, () => void nextTick(remeasureRows));
+// the pane has no player header, so the autoplay switch sits in its own head
+const { autoplayApplicable, autoplayEnabled, repeatLocked, setAutoplay } =
+  useQueueModes();
+// repeat keeps the queue going by itself, so autoplay reads as off under it
+const autoplayOn = computed(() => autoplayEnabled.value && !repeatLocked.value);
+const autoplayTooltip = computed(() => {
+  if (repeatLocked.value) return "autoplay_repeat_disabled";
+  return autoplayEnabled.value ? "autoplay_disable" : "autoplay_enable";
+});
+
+function toggleAutoplay() {
+  if (!repeatLocked.value) setAutoplay(!autoplayEnabled.value);
+}
 
 const positionLabel = computed(() => {
   const queue = store.activePlayerQueue;
@@ -312,6 +350,10 @@ function onKeydown(event: KeyboardEvent) {
   min-height: 0;
   background: rgb(var(--v-theme-panel));
   --queue-title-size: 12.5px;
+  /* the context bar and the autoplay footer are styled for the fullscreen
+     player's overlay card; here they take the panel's own colours */
+  --overlay-fg: rgb(var(--v-theme-fg));
+  --overlay-muted-border: rgba(var(--v-theme-fg), 0.2);
   --queue-subtitle-size: 11px;
 }
 
@@ -341,6 +383,19 @@ function onKeydown(event: KeyboardEvent) {
 
 .queue-pane__button {
   color: rgba(var(--v-theme-fg), 0.6);
+}
+
+.queue-pane__button--active {
+  color: var(--primary);
+}
+
+.queue-pane__button--locked {
+  opacity: 0.5;
+  cursor: help;
+}
+
+.queue-pane__context {
+  flex: none;
 }
 
 .queue-pane__scroll {

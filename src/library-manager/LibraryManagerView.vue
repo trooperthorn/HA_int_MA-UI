@@ -403,6 +403,7 @@ import {
   type NodeFilter,
 } from "./composables/useLibraryFilter";
 import { PANE_DEFAULTS, usePaneLayout } from "./composables/usePaneLayout";
+import { toggleFavorite } from "./favorites";
 import { ensurePlayer } from "./playerGate";
 import { pinRowsToSource } from "./sourcePin";
 import BrowserStrip from "./panes/BrowserStrip.vue";
@@ -906,7 +907,7 @@ useKeymap({
     locateNowPlaying: () => void locateNowPlaying(),
     toggleFavorite: () => {
       for (const item of selection.value) {
-        if ("favorite" in item) api.toggleFavorite(item);
+        if ("favorite" in item) toggleFavorite(item);
       }
     },
     toggleSelectedPane: () => void setShowSelected(!showSelected.value),

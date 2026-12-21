@@ -5,19 +5,34 @@
 -->
 <template>
   <Sheet v-model:open="show">
-    <SheetContent side="bottom" class="h-[85vh] flex flex-col p-0">
-      <SheetHeader class="flex-row items-center gap-3 border-b px-4 py-3">
+    <SheetContent
+      side="bottom"
+      class="h-[85vh] flex flex-col p-0"
+      @open-auto-focus="preventOnScreenKeyboardOnOpen"
+    >
+      <!-- right padding keeps the search box clear of the sheet's close button -->
+      <SheetHeader
+        class="flex-row items-center gap-3 border-b py-1.5 pl-4 pr-12"
+      >
         <ListPlus class="size-5 shrink-0 opacity-80" />
-        <SheetTitle>{{ $t("add_playlist") }}</SheetTitle>
+        <SheetTitle class="truncate">{{ $t(title) }}</SheetTitle>
+        <SearchInput
+          v-model="search"
+          clearable
+          autocomplete="off"
+          class="ml-auto max-w-40 min-w-24 flex-1 sm:max-w-64"
+          :placeholder="$t('search')"
+          :aria-label="$t('search')"
+        />
       </SheetHeader>
       <SheetDescription class="sr-only">
-        {{ $t("add_playlist") }}
+        {{ $t(title) }}
       </SheetDescription>
 
       <ScrollArea class="h-full max-h-full overflow-hidden flex-1">
         <div class="playlist-list pt-2">
           <button
-            v-for="playlist of playlists"
+            v-for="playlist of filteredPlaylists"
             :key="playlist.item_id"
             type="button"
             class="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent"
@@ -46,6 +61,12 @@
               class="shrink-0"
             />
           </button>
+          <p
+            v-if="search.trim() && !filteredPlaylists.length"
+            class="px-4 py-2.5 text-sm text-muted-foreground"
+          >
+            {{ $t("no_content_filter") }}
+          </p>
 
           <div class="py-4">
             <Separator />
@@ -145,6 +166,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -153,6 +175,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { preventOnScreenKeyboardOnOpen } from "@/helpers/dialog_focus";
 import { canEditPlaylistItems } from "@/helpers/playlist_access";
 import api from "@/plugins/api";
 import type {
@@ -167,7 +190,9 @@ import { eventbus, PlaylistDialogEvent } from "@/plugins/eventbus";
 import { $t } from "@/plugins/i18n";
 import { store } from "@/plugins/store";
 import { ListPlus } from "@lucide/vue";
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+const PLAYLIST_PAGE_SIZE = 500;
 
 const show = ref<boolean>(false);
 const playlists = ref<Playlist[]>([]);
@@ -178,6 +203,22 @@ const selectedPlaylistIds = ref<Set<string>>(new Set());
 const showNameDialog = ref(false);
 const newPlaylistName = ref("");
 const newPlaylistProvider = ref<ProviderInstance>();
+const search = ref("");
+const queueId = ref<string>();
+
+const title = computed(() =>
+  queueId.value ? "add_queue_to_playlist" : "add_playlist",
+);
+
+const filteredPlaylists = computed(() => {
+  const query = search.value.trim().toLowerCase();
+  if (!query) return playlists.value;
+  return playlists.value.filter((playlist) =>
+    [playlist.name, playlist.owner].some((text) =>
+      text.toLowerCase().includes(query),
+    ),
+  );
+});
 
 watch(show, (open) => {
   store.dialogActive = open;
@@ -186,9 +227,15 @@ watch(show, (open) => {
 onMounted(() => {
   eventbus.on("playlistdialog", async (evt: PlaylistDialogEvent) => {
     show.value = true;
-    selectedItems.value = evt.items;
+    search.value = "";
+    queueId.value = evt.queueId;
     parentItem.value = evt.parentItem;
     selectedPlaylistIds.value = new Set();
+    playlists.value = [];
+    createPlaylistProviders.value = [];
+    selectedItems.value = evt.queueId
+      ? await fetchQueueReferenceItem(evt.queueId)
+      : evt.items;
     await fetchPlaylists();
   });
   onBeforeUnmount(() => {
@@ -196,15 +243,17 @@ onMounted(() => {
   });
 });
 
+/** The queue's first item, which decides what playlists it may go into. */
+const fetchQueueReferenceItem = async function (id: string) {
+  const [first] = await api.getPlayerQueueItems(id, 1, 0);
+  return first?.media_item ? [first.media_item] : [];
+};
+
 const fetchPlaylists = async function () {
   // get all (editable) playlists that are suitable as target
   playlists.value = [];
   createPlaylistProviders.value = [];
-  const playlistResults = await api.getLibraryPlaylists(
-    undefined,
-    undefined,
-    undefined,
-  );
+  const playlistResults = await fetchAllLibraryPlaylists();
   const selected = selectedItems.value.length
     ? selectedItems.value[0]
     : undefined;
@@ -318,11 +367,15 @@ const fetchPlaylists = async function () {
   }
 };
 const addToPlaylist = async function (value: MediaItemType) {
-  // add item(s) to a single playlist
-  await api.addPlaylistTracks(
-    value.item_id,
-    selectedItems.value.map((x) => x.uri),
-  );
+  // add the queue or the selected item(s) to a single playlist
+  if (queueId.value) {
+    await api.queueCommandAddToPlaylist(queueId.value, value.item_id);
+  } else {
+    await api.addPlaylistTracks(
+      value.item_id,
+      selectedItems.value.map((x) => x.uri),
+    );
+  }
 };
 const toggleSelected = function (playlist: Playlist) {
   const ids = new Set(selectedPlaylistIds.value);
@@ -409,6 +462,22 @@ async function createNamedPlaylist(name: string, provider: ProviderInstance) {
   );
   await addToPlaylist(playlist);
   close();
+}
+
+/** Every library playlist, also beyond the one page a listing returns. */
+async function fetchAllLibraryPlaylists(): Promise<Playlist[]> {
+  const all: Playlist[] = [];
+  let page: Playlist[];
+  do {
+    page = await api.getLibraryPlaylists(
+      undefined,
+      undefined,
+      PLAYLIST_PAGE_SIZE,
+      all.length,
+    );
+    all.push(...page);
+  } while (page.length === PLAYLIST_PAGE_SIZE);
+  return all;
 }
 </script>
 

@@ -6,7 +6,17 @@ import { getEventPosition } from "@/composables/useHoldToOpenMenu";
 import { usePartyConfig } from "@/composables/usePartyConfig";
 import { MarqueeTextSync } from "@/helpers/marquee_text_sync";
 import { getQueueItemMenuItems } from "@/helpers/queue_item_menu_items";
-import { currentQueueIndex, isQueueEnded } from "@/helpers/queue_position";
+import {
+  currentQueueIndex,
+  isQueueEnded,
+  moveSparseItem,
+} from "@/helpers/queue_position";
+import {
+  autoplaySectionStart,
+  playingFromContainers,
+  queueDividerBefore,
+  type QueueDivider,
+} from "@/helpers/queue_sections";
 import { useQueueDragReorder } from "@/layouts/default/PlayerOSD/useQueueDragReorder";
 import api from "@/plugins/api";
 import {
@@ -79,34 +89,59 @@ export function useFullscreenQueue(
   const itemState = (absIndex: number): QueueItemState => {
     const queue = store.activePlayerQueue;
     const current = currentQueueIndex(queue);
-    const buffer = Math.max(queue?.index_in_buffer ?? current, current);
+    const buffer = Math.max(queue?.last_locked_index ?? current, current);
     if (absIndex < current) return "played";
     if (absIndex === current) return "playing";
     if (absIndex <= buffer) return "buffered";
     return "upcoming";
   };
 
-  // Translation key for the divider rendered *before* the item at the given
-  // absolute index (or null for none). "Now playing" labels just the current
-  // track; "Up next" introduces everything after it (buffered items included —
-  // they keep a subtle "buffered" tint so it's clear they're already cued).
-  // A queue that ended has no current track, so it gets neither divider.
-  const dividerBefore = (absIndex: number): string | null => {
+  // Absolute index where the items Autoplay added start; the queue's length
+  // when there are none. An endless mix refills itself, so it has none.
+  const autoplayStart = computed(() => {
+    const queue = store.activePlayerQueue;
+    if (!queue || queue.is_dynamic) return totalItems.value;
+    return autoplaySectionStart(
+      loadedItems.value,
+      currentQueueIndex(queue),
+      totalItems.value,
+    );
+  });
+
+  const dividerBefore = (absIndex: number): QueueDivider | null => {
     const queue = store.activePlayerQueue;
     if (!queue) return null;
-    const current = currentQueueIndex(queue);
-    if (absIndex === current) return "now_playing";
-    if (absIndex === current + 1) return "up_next";
-    return null;
+    return queueDividerBefore(
+      absIndex,
+      currentQueueIndex(queue),
+      autoplayStart.value,
+    );
   };
 
-  // Number of items after the current track — the "Up next" section, which now
-  // includes any already-buffered items.
+  // Number of items the user picked after the current track — the "Up next"
+  // section, which includes any already-buffered items.
   const upNextCount = computed(() => {
     const queue = store.activePlayerQueue;
     if (!queue) return 0;
     const current = currentQueueIndex(queue);
-    return Math.max(0, (queue.items ?? 0) - current - 1);
+    return Math.max(0, autoplayStart.value - current - 1);
+  });
+
+  // Whether the queue holds upcoming items Autoplay added.
+  const hasAutoplayItems = computed(
+    () => autoplayStart.value < totalItems.value,
+  );
+
+  // The containers the queue plays from, for the "Playing from" bar.
+  const playingFrom = computed(() => {
+    const queue = store.activePlayerQueue;
+    if (!queue || queue.is_dynamic) return [];
+    return playingFromContainers(
+      queue.ended ? null : queue.current_item,
+      loadedItems.value,
+      currentQueueIndex(queue),
+      autoplayStart.value,
+    );
   });
 
   // Whether the queue played through to its end and can be started over.
@@ -157,6 +192,7 @@ export function useFullscreenQueue(
       item: itemAt(vItem.index),
       state: itemState(vItem.index),
       divider: dividerBefore(vItem.index),
+      autoplay: vItem.index >= autoplayStart.value,
     })),
   );
 
@@ -306,7 +342,11 @@ export function useFullscreenQueue(
     });
   };
 
-  const chapterClicked = (_item: MediaItemType, chapter: MediaItemChapter) => {
+  // a bookmark seeks the same way, to its start
+  const chapterClicked = (
+    _item: MediaItemType,
+    chapter: Pick<MediaItemChapter, "start">,
+  ) => {
     const player = store.activePlayer;
     if (!player) return;
     api.playerCommandSeek(player.player_id, chapter.start);
@@ -327,9 +367,25 @@ export function useFullscreenQueue(
     scrollEl: queueScrollRef,
     getVirtualItems: () => virtualizer.value.getVirtualItems(),
     itemAt,
+    itemBoxInRow: (index) => {
+      const el = queueScrollRef.value?.querySelector<HTMLElement>(
+        `[data-index="${index}"] .queue-virt-item`,
+      );
+      return el ? { top: el.offsetTop, height: el.offsetHeight } : undefined;
+    },
     onDragStart: () => {
       followCurrent.value = false;
     },
+    // show the dropped item in its new place at once, ahead of the server's
+    // update that confirms it
+    onMove: (from, to) => {
+      // a page still on its way holds the old order and must not undo the move
+      loadGeneration += 1;
+      pendingPages.clear();
+      moveSparseItem(loadedItems.value, from, to);
+    },
+    // a refused move left the list showing an order the server does not have
+    onMoveFailed: () => invalidate(),
   });
 
   // ---- party badge colors --------------------------------------------------
@@ -347,7 +403,7 @@ export function useFullscreenQueue(
 
   onMounted(async () => {
     // Only fetch badge colors if party provider is loaded.
-    if (Object.values(api.providers).some((p) => p.domain === "party")) {
+    if (store.enabledPlugins.has("party")) {
       await fetchPartyConfig();
     }
   });
@@ -415,6 +471,8 @@ export function useFullscreenQueue(
     virtualRows,
     totalItems,
     upNextCount,
+    hasAutoplayItems,
+    playingFrom,
     queueEnded,
     totalSize,
     measureRow,

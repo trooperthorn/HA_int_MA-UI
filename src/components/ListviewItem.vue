@@ -4,9 +4,10 @@
     link
     :show-menu-btn="showMenu"
     :menu-button-label="menuButtonLabel"
+    :aria-busy="resolving || undefined"
     :class="{
-      unavailable: !isAvailable,
-      'listitem-selecting': showCheckboxes,
+      unavailable: !isAvailable && !notInLibrary,
+      'not-in-library': unmatched,
       'album-track-row': albumTrackView,
     }"
     @click.stop="onClick"
@@ -14,10 +15,14 @@
     @menu.stop="onMenu"
   >
     <template #prepend>
-      <div v-if="showCheckboxes" class="flex items-center space-x-2 checkbox">
+      <!-- the checkbox takes the artwork's place, so the title keeps its two lines -->
+      <div
+        v-if="showCheckboxes"
+        class="me-2.5 flex w-[50px] shrink-0 items-center justify-center"
+      >
         <Checkbox
-          :id="`listviewitem-checkbox-${item.item_id}`"
           :model-value="isSelected"
+          :aria-labelledby="titleId"
           @click.stop
           @update:model-value="
             (x: boolean | 'indeterminate') => {
@@ -25,14 +30,6 @@
             }
           "
         />
-        <label :for="`listviewitem-checkbox-${item.item_id}`">
-          <ListviewItemTitle
-            :display-name="displayName"
-            :item="item"
-            :show-checkboxes="showCheckboxes"
-            :is-playing="isPlaying"
-          />
-        </label>
       </div>
       <div v-else class="listitem-prepend">
         <!-- ===== TOUCH (phone/tablet): number / art stay on the left; play moves to the right (see #append) ===== -->
@@ -60,16 +57,20 @@
               <MediaCollectionThumb
                 size="50"
                 :item="item as MediaCollection<MediaItemType>"
-                :thumb-offset="5"
               />
             </div>
             <div v-else>
               <MediaItemThumb
                 size="50"
-                :item="isAvailable ? item : undefined"
+                :item="isAvailable || notInLibrary ? item : undefined"
                 alt=""
               />
             </div>
+            <ArtworkSpinner
+              v-if="resolving"
+              class="rounded"
+              spinner-class="size-5"
+            />
           </div>
         </template>
         <!-- ===== DESKTOP (hover-capable): blue play reveals on hover ===== -->
@@ -83,7 +84,7 @@
           <div
             v-if="albumTrackView"
             class="track-number-play"
-            :class="{ 'is-playable': item.is_playable }"
+            :class="{ 'is-playable': showPlay }"
             @click="onPlayAreaClick"
           >
             <div
@@ -94,15 +95,21 @@
             >
               {{ item.track_number }}
             </div>
-            <span v-if="item.is_playable" class="listitem-play-blue">
-              <Play :size="16" fill="currentColor" :stroke-width="0" />
+            <span v-if="showPlay" class="listitem-play-blue">
+              <Play
+                :size="16"
+                fill="currentColor"
+                :stroke-width="0"
+                class="play-icon-centered"
+              />
             </span>
           </div>
           <!-- other rows: blue play overlays the art on hover -->
           <div v-else class="listitem-thumb-area">
+            <!-- clips the hover blur to the artwork -->
             <div
-              class="media-thumb listitem-media-thumb"
-              :class="{ 'is-playable': item.is_playable }"
+              class="media-thumb listitem-media-thumb overflow-hidden rounded"
+              :class="{ 'is-playable': showPlay }"
               @click="onPlayAreaClick"
             >
               <div
@@ -113,18 +120,27 @@
                 <MediaCollectionThumb
                   size="50"
                   :item="item as MediaCollection<MediaItemType>"
-                  :thumb-offset="5"
                 />
               </div>
               <div v-else>
                 <MediaItemThumb
                   size="50"
-                  :item="isAvailable ? item : undefined"
+                  :item="isAvailable || notInLibrary ? item : undefined"
                   alt=""
                 />
               </div>
-              <span v-if="item.is_playable" class="listitem-play-blue">
-                <Play :size="16" fill="currentColor" :stroke-width="0" />
+              <ArtworkSpinner
+                v-if="resolving"
+                class="rounded"
+                spinner-class="size-5"
+              />
+              <span v-if="showPlay" class="listitem-play-blue">
+                <Play
+                  :size="16"
+                  fill="currentColor"
+                  :stroke-width="0"
+                  class="play-icon-centered"
+                />
               </span>
             </div>
           </div>
@@ -133,13 +149,16 @@
     </template>
 
     <!-- title -->
-    <template v-if="!showCheckboxes" #title>
-      <ListviewItemTitle
-        :display-name="displayName"
-        :item="item"
-        :show-checkboxes="showCheckboxes"
-        :is-playing="isPlaying"
-      />
+    <template #title>
+      <!-- also names the selection checkbox -->
+      <span :id="titleId">
+        <ListviewItemTitle
+          :display-name="displayName"
+          :item="item"
+          :parent-item="parentItem"
+          :is-playing="isPlaying"
+        />
+      </span>
     </template>
 
     <!-- subtitle -->
@@ -157,34 +176,31 @@
         "
         class="ma-line-clamp-1"
       >
-        <v-item-group>
-          <v-item v-if="'artists' in item">
-            {{ getArtistsString(item.artists, 2) }}
-          </v-item>
-          <v-item v-if="showAlbum && 'album' in item && item.album">
-            • {{ item.album.name
-            }}<span v-if="'year' in item.album && item.album.year">
-              • {{ item.album.year }}</span
-            >
-          </v-item>
-          <v-item
-            v-if="showDiscNumber && 'disc_number' in item && item.disc_number"
+        <span v-if="'artists' in item">
+          {{ getArtistsString(item.artists, 2) }}
+        </span>
+        <span v-if="showAlbum && 'album' in item && item.album">
+          • {{ item.album.name
+          }}<span v-if="'year' in item.album && item.album.year">
+            • {{ item.album.year }}</span
           >
-            <Disc3 class="disc-number-icon" :size="16" />
-            {{ item.disc_number }}
-          </v-item>
-        </v-item-group>
+        </span>
+        <span
+          v-if="showDiscNumber && 'disc_number' in item && item.disc_number"
+        >
+          <Disc3 class="disc-number-icon" :size="16" />
+          {{ item.disc_number }}
+        </span>
       </div>
 
-      <!-- album: albumtype + artists + year -->
-      <div v-else-if="item.media_type == MediaType.ALBUM && 'year' in item">
-        <span v-if="item.album_type != AlbumType.UNKNOWN"
-          >{{ $t("album_type." + item.album_type) }} •
-        </span>
-        <span>{{ getArtistsString(item.artists) }}</span>
-        <span v-if="item.year"> • {{ item.year }}</span>
+      <!-- album: albumtype + artists + year, or that it is not in the library -->
+      <div
+        v-else-if="item.media_type == MediaType.ALBUM"
+        class="ma-line-clamp-1"
+      >
+        {{ albumSubtitle }}
       </div>
-      <!-- track/album fallback: artist present -->
+      <!-- track fallback: artist present -->
       <div v-else-if="'artists' in item && item.artists">
         {{ getArtistsString(item.artists) }}
       </div>
@@ -199,6 +215,11 @@
       <!-- audiobook publisher -->
       <div v-else-if="'publisher' in item && item.publisher">
         {{ item.publisher }}
+      </div>
+      <!-- podcast episode: the publisher's season and episode number -->
+      <div v-else-if="episodeNumber" :title="episodeNumber.label">
+        <span aria-hidden="true">{{ episodeNumber.short }}</span>
+        <span class="sr-only">{{ episodeNumber.label }}</span>
       </div>
       <div v-else-if="item.media_type == MediaType.COLLECTION">
         {{ $t("collection") }}
@@ -232,7 +253,7 @@
         :src="iconHiRes"
         width="30"
         alt=""
-        :class="$vuetify.theme.current.dark ? 'hiresicondark' : 'hiresicon'"
+        :class="isDark ? 'hiresicondark' : 'hiresicon'"
       >
         <v-tooltip activator="parent" location="bottom">
           {{ HiResDetails }}
@@ -261,29 +282,30 @@
       />
 
       <!-- fully played or in progress icon -->
-      <!-- only used for podcast-episodes and audiobook-chapters -->
-      <v-icon
-        v-if="'fully_played' in item && item.fully_played"
-        :title="$t('item_fully_played')"
-        >mdi-check</v-icon
+      <!-- only used for podcast-episodes, audiobooks and collections; the slot
+      stays when unplayed so the durations line up across rows -->
+      <span
+        v-if="'fully_played' in item || item.media_type == MediaType.COLLECTION"
+        class="listitem-played-state"
+        :role="playedStateLabel ? 'img' : undefined"
+        :title="playedStateLabel"
+        :aria-label="playedStateLabel"
       >
-      <v-icon
-        v-else-if="'resume_position_ms' in item && item.resume_position_ms"
-        :title="$t('item_in_progress')"
-        >mdi-clock-fast</v-icon
-      >
+        <Check v-if="playedState === 'fully_played'" />
+        <ClockFading v-else-if="playedState === 'in_progress'" />
+      </span>
 
       <!-- favorite (heart) icon -->
       <div
         v-if="
           getBreakpointValue('bp3') &&
-          'favorite' in item &&
+          canHoldFavorite(item) &&
           showFavorite &&
           canEditLibrary &&
           item.media_type != MediaType.COLLECTION &&
           !$vuetify.display.mobile
         "
-        class="favorite-button-wrapper"
+        class="favorite-button-wrapper flex items-center"
       >
         <FavouriteButton :item="item" />
       </div>
@@ -291,7 +313,7 @@
       <!-- touch devices: play button on the right, just left of the ⋮ menu, so
            tapping the album art never triggers (possibly remote) playback -->
       <v-btn
-        v-if="isTouch && item.is_playable"
+        v-if="showTouchPlay"
         icon
         variant="text"
         size="small"
@@ -301,7 +323,12 @@
         @click.stop="onPlayClick"
       >
         <span class="listitem-play-blue-mobile">
-          <Play :size="11" fill="currentColor" :stroke-width="0" />
+          <Play
+            :size="11"
+            fill="currentColor"
+            :stroke-width="0"
+            class="play-icon-centered"
+          />
         </span>
       </v-btn>
     </template>
@@ -309,21 +336,33 @@
 </template>
 
 <script setup lang="ts">
+import ArtworkSpinner from "@/components/ArtworkSpinner.vue";
 import FavouriteButton from "@/components/FavoriteButton.vue";
 import ListItem from "@/components/ListItem.vue";
 import NowPlayingBadge from "@/components/NowPlayingBadge.vue";
+import { podcastEpisodeNumber } from "@/components/podcast/podcastEpisodeData";
+import { clickPlaysItem } from "@/composables/clickActions";
+import { getEventPosition } from "@/composables/useHoldToOpenMenu";
+import { useResolvingItems } from "@/composables/useResolvingItems";
+import { isDark } from "@/composables/useThemePreference";
+import { canHoldFavorite } from "@/helpers/favorites";
 import {
   handleMediaItemClick,
   handleMenuBtnClick,
   handlePlayBtnClick,
 } from "@/helpers/media_item_actions";
+import { getPlayedState } from "@/helpers/played_state";
 import {
   formatDuration,
   getArtistsString,
   getAuthorsNarratorsArray,
   truncateString,
 } from "@/helpers/utils";
-import { getListItemProviderIconDomain } from "@/plugins/api/helpers";
+import {
+  getListItemProviderIconDomain,
+  isExternalItem,
+  isUnmatchedExternalItem,
+} from "@/plugins/api/helpers";
 import {
   AlbumType,
   ContentType,
@@ -331,13 +370,16 @@ import {
   Scope,
   type MediaCollection,
   type MediaItemType,
+  type PodcastEpisode,
+  SortDirection,
+  SortField,
 } from "@/plugins/api/interfaces";
 import { authManager } from "@/plugins/auth";
 import { getBreakpointValue } from "@/plugins/breakpoint";
 import { $t } from "@/plugins/i18n";
 import { useMediaQuery } from "@vueuse/core";
-import { Disc3, Play } from "@lucide/vue";
-import { computed } from "vue";
+import { Check, ClockFading, Disc3, Play } from "@lucide/vue";
+import { computed, useId } from "vue";
 import { VTooltip } from "vuetify/components";
 import MediaItemThumb from "./MediaItemThumb.vue";
 import ProviderIcon from "./ProviderIcon.vue";
@@ -367,6 +409,8 @@ export interface Props {
   disablePlayButton?: boolean;
   parentItem?: MediaItemType;
   sortBy?: string;
+  sortField?: SortField;
+  sortDirection?: SortDirection;
 }
 
 // touch devices (phones + tablets like iPad) can't hover, so they get an
@@ -375,6 +419,7 @@ const isTouch = useMediaQuery("(hover: none)");
 
 const displayName = computed(() => compProps.item.name);
 const playButtonLabel = computed(() => `${$t("play")} ${displayName.value}`);
+const titleId = useId();
 const menuButtonLabel = computed(
   () => `${$t("more_options")}: ${displayName.value}`,
 );
@@ -394,13 +439,64 @@ const compProps = withDefaults(defineProps<Props>(), {
   isAvailable: true,
   parentItem: undefined,
   sortBy: undefined,
+  sortField: undefined,
+  sortDirection: undefined,
 });
 
 // computed properties
+// an item known only by an external id: not shown as unavailable, since it
+// can be opened and added to the library
+const notInLibrary = computed(() => isExternalItem(compProps.item));
+// muted while none of the user's music services is known to have it
+const unmatched = computed(() => isUnmatchedExternalItem(compProps.item));
+
+const { isResolving } = useResolvingItems();
+const resolving = computed(() => isResolving(compProps.item.uri));
+
+const episodeNumber = computed(() =>
+  compProps.item.media_type === MediaType.PODCAST_EPISODE
+    ? podcastEpisodeNumber(compProps.item as PodcastEpisode)
+    : undefined,
+);
+
+// a row that is not available has nothing to play, whatever its flag says;
+// an external item is looked up when played
+const showPlay = computed(
+  () =>
+    compProps.item.is_playable && (compProps.isAvailable || notInLibrary.value),
+);
+
+// tapping the row already plays it when its click-action is "play"
+const showTouchPlay = computed(
+  () =>
+    isTouch.value &&
+    showPlay.value &&
+    !compProps.showCheckboxes &&
+    !clickPlaysItem(compProps.item),
+);
+
 // favouring an item changes the library
 const canEditLibrary = computed(() =>
   authManager.hasScope(Scope.LIBRARY_WRITE),
 );
+// an album can also be a slim mapping (e.g. a track's album) without type or artists
+const albumSubtitle = computed(() => {
+  const item = compProps.item;
+  const parts: string[] = [];
+  if (notInLibrary.value) {
+    parts.push($t("not_in_library"));
+  } else {
+    const albumType = "album_type" in item ? item.album_type : undefined;
+    if (albumType && albumType !== AlbumType.UNKNOWN) {
+      parts.push($t(`album_type.${albumType}`));
+    }
+    if ("artists" in item && item.artists.length) {
+      parts.push(getArtistsString(item.artists));
+    }
+  }
+  if ("year" in item && item.year) parts.push(String(item.year));
+  return parts.join(" • ");
+});
 const collabArtists = computed(() => {
   if (!("artists" in compProps.item) || !compProps.item.artists) return "";
   const albumArtists =
@@ -412,6 +508,12 @@ const collabArtists = computed(() => {
     (a) => !albumNames.has(a.name.toLowerCase()),
   );
   return collab.map((a) => a.name).join(" | ");
+});
+const playedState = computed(() => getPlayedState(compProps.item));
+// undefined while unplayed, when the played state shows nothing
+const playedStateLabel = computed(() => {
+  if (playedState.value === "fully_played") return $t("item_fully_played");
+  return playedState.value ? $t("item_in_progress") : undefined;
 });
 
 const HiResDetails = computed(() => {
@@ -445,25 +547,33 @@ const emit = defineEmits<{
 }>();
 
 const onMenu = function (evt: Event) {
-  const mouseEvt = evt as MouseEvent;
+  const { x, y } = getEventPosition(evt);
   handleMenuBtnClick(
     compProps.item,
-    mouseEvt.clientX,
-    mouseEvt.clientY,
+    x,
+    y,
     compProps.parentItem,
     true,
     compProps.sortBy,
+    compProps.sortField,
+    compProps.sortDirection,
   );
 };
 
 const onClick = function (evt: Event) {
-  if (compProps.showCheckboxes) return;
+  if (compProps.showCheckboxes) {
+    emit("select", compProps.item, !compProps.isSelected);
+    return;
+  }
   const mouseEvt = evt as MouseEvent;
   handleMediaItemClick(
     compProps.item,
     mouseEvt.clientX,
     mouseEvt.clientY,
     compProps.parentItem,
+    compProps.sortBy,
+    compProps.sortField,
+    compProps.sortDirection,
   );
 };
 
@@ -490,13 +600,12 @@ const onDoubleClick = function (evt: Event) {
 
 // non-playable rows fall through to the row click (navigation)
 const onPlayAreaClick = function (evt: PointerEvent) {
-  if (!compProps.item.is_playable) return;
+  if (!showPlay.value) return;
   evt.stopPropagation();
   onPlayClick(evt);
 };
 
 const onPlayClick = function (evt: PointerEvent) {
-  if (compProps.showCheckboxes) return;
   handlePlayBtnClick(
     compProps.item,
     evt.clientX,
@@ -504,6 +613,9 @@ const onPlayClick = function (evt: PointerEvent) {
     compProps.parentItem,
     undefined,
     compProps.sortBy,
+    undefined,
+    compProps.sortField,
+    compProps.sortDirection,
   );
 };
 </script>
@@ -516,16 +628,14 @@ const onPlayClick = function (evt: PointerEvent) {
   vertical-align: text-bottom;
 }
 
-.list-item-main.listitem-selecting {
-  padding: 7px 0 !important;
-}
-
-.checkbox {
-  margin-left: 20px;
-}
-
 .unavailable {
   opacity: 0.3;
+}
+
+/* a release not found on a music service yet: muted artwork, readable text */
+.not-in-library .listitem-media-thumb :deep(.v-img) {
+  opacity: 0.55;
+  filter: grayscale(1);
 }
 
 .listitem-prepend {
@@ -657,6 +767,14 @@ const onPlayClick = function (evt: PointerEvent) {
   margin-inline: 10px;
 }
 
+.listitem-played-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
 .track-duration {
   font-size: 0.875rem;
   opacity: 0.7;

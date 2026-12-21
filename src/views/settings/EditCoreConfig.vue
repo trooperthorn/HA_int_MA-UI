@@ -1,19 +1,21 @@
 <template>
-  <section class="p-4">
+  <section class="p-6 max-md:px-3 max-md:py-4">
     <SettingsHeaderCard
       v-if="config && api.providerManifests[config.domain]"
-      v-model:show-advanced-settings="showAdvancedSettings"
-      :icon="getCoreIcon(config.domain)"
-      :title="getItemTitle(config)"
-      :description="getItemDescription(config)"
-      :show-advanced-toggle="hasAdvancedEntries(allConfigEntries)"
+      :icon="Settings2"
+      :title="moduleName"
+      :description="api.providerManifests[config.domain].description"
+      :documentation-url="
+        getExternalLinkUrl(api.providerManifests[config.domain].documentation)
+      "
       @reset-to-defaults="resetToDefaults"
     />
 
+    <!-- the form compares against the values it first got, so another module gets a form of its own -->
     <edit-config
       v-if="config"
+      :key="config.domain"
       ref="editConfig"
-      v-model:show-advanced-settings="showAdvancedSettings"
       :config-entries="allConfigEntries"
       :disabled="false"
       @submit="onSubmit"
@@ -35,24 +37,22 @@
 <script setup lang="ts">
 import { Spinner } from "@/components/ui/spinner";
 import { useConfigAction } from "@/composables/useConfigAction";
-import { hasAdvancedEntries } from "@/helpers/config_entry_ui";
+import { coreModuleName } from "@/helpers/core_modules";
+import { goBack } from "@/helpers/navigation";
+import { LOG_LEVEL_KEY } from "@/helpers/settings_pages";
+import { getExternalLinkUrl } from "@/helpers/utils";
 import { api } from "@/plugins/api";
 import { ConfigValueType, CoreConfig } from "@/plugins/api/interfaces";
-import {
-  Database,
-  Globe,
-  Music,
-  RadioTower,
-  Settings2,
-  Speaker,
-  Tags,
-} from "@lucide/vue";
-import { computed, ref, watch, type Component } from "vue";
+import { Settings2 } from "@lucide/vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
-import { toast } from "vue-sonner";
 import EditConfig from "./EditConfig.vue";
 import SettingsHeaderCard from "./SettingsHeaderCard.vue";
+
+/**
+ * The settings of a core module that no settings page shows.
+ */
 
 // global refs
 const router = useRouter();
@@ -60,7 +60,6 @@ const { t } = useI18n();
 const config = ref<CoreConfig>();
 const editConfig = ref<InstanceType<typeof EditConfig>>();
 const loading = ref(false);
-const showAdvancedSettings = ref(false);
 
 // props
 const props = defineProps<{
@@ -75,6 +74,16 @@ const allConfigEntries = computed(() => {
   return Object.values(config.value.values);
 });
 
+const moduleName = computed(() =>
+  config.value
+    ? coreModuleName(
+        config.value.domain,
+        (key) => t(key),
+        api.providerManifests[config.value.domain]?.name,
+      )
+    : "",
+);
+
 // watchers
 watch(
   () => props.domain,
@@ -86,35 +95,17 @@ watch(
   { immediate: true },
 );
 
+// Diagnostics sets the log level of every module; hidden from the form rather
+// than left out, so EditConfig still saves its value
+watch(
+  () => config.value?.values[LOG_LEVEL_KEY],
+  (logLevel) => {
+    if (logLevel) logLevel.hidden = true;
+  },
+  { immediate: true },
+);
+
 // methods
-const getItemTitle = (item: CoreConfig) => {
-  // Try translation first, fall back to manifest
-  const translated = t(`settings.core_module.${item.domain}.name`);
-  // If translation returns the key itself, it doesn't exist - use manifest
-  return translated !== `settings.core_module.${item.domain}.name`
-    ? translated
-    : api.providerManifests[item.domain].name;
-};
-
-const getItemDescription = (item: CoreConfig) => {
-  const translated = t(`settings.core_module.${item.domain}.description`);
-  return translated !== `settings.core_module.${item.domain}.description`
-    ? translated
-    : api.providerManifests[item.domain].description;
-};
-
-const getCoreIcon = (domain: string): Component => {
-  const iconMap: Record<string, Component> = {
-    streams: RadioTower,
-    players: Speaker,
-    metadata: Tags,
-    music: Music,
-    webserver: Globe,
-    cache: Database,
-  };
-  return iconMap[domain] || Settings2;
-};
-
 const resetToDefaults = function () {
   editConfig.value?.resetToDefaults();
 };
@@ -125,10 +116,10 @@ const onSubmit = async function (values: Record<string, ConfigValueType>) {
   api
     .saveCoreConfig(config.value!.domain, values)
     .then(() => {
-      router.push({ name: "systemsettings" });
+      goBack(router, { name: "systemsettings" });
     })
-    .catch((err) => {
-      toast.error(err.message || err);
+    .catch(() => {
+      // the api reports the failure itself
       editConfig.value?.saveFailed();
     })
     .finally(() => {
@@ -142,9 +133,10 @@ const onImmediateApply = async function (
   // Immediately apply a config value change to the backend
   // and refresh the local config with the server response
   const updatedConfig = await api.saveCoreConfig(config.value!.domain, values);
-  for (const [key, entry] of Object.entries(updatedConfig.values)) {
-    config.value!.values[key] = entry;
-  }
+  // the edits that wait for a save stay; without a form there are none
+  config.value!.values =
+    editConfig.value?.mergeStoredEntries(updatedConfig.values) ??
+    updatedConfig.values;
 };
 
 const { onAction } = useConfigAction({

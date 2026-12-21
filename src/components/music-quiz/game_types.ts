@@ -2,22 +2,22 @@ import {
   getMusicQuizAnswerType,
   type MusicQuizAnswerTypeDefinition,
 } from "@/components/music-quiz/answer_types";
-import GuessTheSongHostPanel from "@/components/music-quiz/game-types/guess-the-song/GuessTheSongHostPanel.vue";
+import GuessTheSongDashboardRound from "@/components/music-quiz/game-types/guess-the-song/GuessTheSongDashboardRound.vue";
 import GuessTheSongHostRound from "@/components/music-quiz/game-types/guess-the-song/GuessTheSongHostRound.vue";
 import GuessTheSongPlayerRound from "@/components/music-quiz/game-types/guess-the-song/GuessTheSongPlayerRound.vue";
 import GuessTheSongPresentRound from "@/components/music-quiz/game-types/guess-the-song/GuessTheSongPresentRound.vue";
 import GuessTheSongSetup from "@/components/music-quiz/game-types/guess-the-song/GuessTheSongSetup.vue";
-import MusicTimelineHostPanel from "@/components/music-quiz/game-types/music-timeline/MusicTimelineHostPanel.vue";
 import MusicTimelineHostRound from "@/components/music-quiz/game-types/music-timeline/MusicTimelineHostRound.vue";
 import MusicTimelinePlayerRound from "@/components/music-quiz/game-types/music-timeline/MusicTimelinePlayerRound.vue";
 import MusicTimelinePresentBody from "@/components/music-quiz/game-types/music-timeline/MusicTimelinePresentBody.vue";
 import MusicTimelinePresentRound from "@/components/music-quiz/game-types/music-timeline/MusicTimelinePresentRound.vue";
 import MusicTimelineSetup from "@/components/music-quiz/game-types/music-timeline/MusicTimelineSetup.vue";
-import TriviaHostPanel from "@/components/music-quiz/game-types/trivia/TriviaHostPanel.vue";
+import TriviaDashboardRound from "@/components/music-quiz/game-types/trivia/TriviaDashboardRound.vue";
 import TriviaHostRound from "@/components/music-quiz/game-types/trivia/TriviaHostRound.vue";
 import TriviaPlayerRound from "@/components/music-quiz/game-types/trivia/TriviaPlayerRound.vue";
 import TriviaPresentRound from "@/components/music-quiz/game-types/trivia/TriviaPresentRound.vue";
 import TriviaSetup from "@/components/music-quiz/game-types/trivia/TriviaSetup.vue";
+import TitleRevealSetup from "@/components/music-quiz/game-types/title-reveal/TitleRevealSetup.vue";
 import type {
   MusicQuizGameAnswerTypeMap,
   MusicQuizPhase,
@@ -25,18 +25,21 @@ import type {
   MusicQuizSupportedPublicState,
   MusicQuizType,
 } from "@/composables/music-quiz/useMusicQuiz";
-import { CalendarClock, Disc3, WandSparkles } from "@lucide/vue";
+import {
+  CalendarClock,
+  Disc3,
+  TextCursorInput,
+  WandSparkles,
+} from "@lucide/vue";
 import { markRaw, type Component } from "vue";
 
 export const DEFAULT_MUSIC_QUIZ_GAME_TYPE: MusicQuizType = "guess_the_song";
 
 export type MusicQuizCapabilityState =
-  | MusicQuizSupportedInfo
-  | MusicQuizSupportedPublicState;
+  MusicQuizSupportedInfo | MusicQuizSupportedPublicState;
 
 export type MusicQuizStateCapability =
-  | boolean
-  | ((state: MusicQuizCapabilityState) => boolean);
+  boolean | ((state: MusicQuizCapabilityState) => boolean);
 
 export interface MusicQuizGameDefinition<
   TGame extends MusicQuizType = MusicQuizType,
@@ -58,10 +61,11 @@ export interface MusicQuizGameDefinition<
   adapters: {
     setup: Component;
     player: Component;
-    hostPanel: Component;
     host: Component;
     present: Component;
     presentBody?: Component;
+    // the game's hero on the TV dashboard; games with a presentBody lay out their own
+    dashboard?: Component;
   };
 }
 
@@ -85,9 +89,9 @@ const MUSIC_QUIZ_GAME_TYPE_REGISTRY = {
     adapters: {
       setup: markRaw(GuessTheSongSetup),
       player: markRaw(GuessTheSongPlayerRound),
-      hostPanel: markRaw(GuessTheSongHostPanel),
       host: markRaw(GuessTheSongHostRound),
       present: markRaw(GuessTheSongPresentRound),
+      dashboard: markRaw(GuessTheSongDashboardRound),
     },
   },
   music_timeline: {
@@ -104,7 +108,6 @@ const MUSIC_QUIZ_GAME_TYPE_REGISTRY = {
     adapters: {
       setup: markRaw(MusicTimelineSetup),
       player: markRaw(MusicTimelinePlayerRound),
-      hostPanel: markRaw(MusicTimelineHostPanel),
       host: markRaw(MusicTimelineHostRound),
       present: markRaw(MusicTimelinePresentRound),
       presentBody: markRaw(MusicTimelinePresentBody),
@@ -120,15 +123,36 @@ const MUSIC_QUIZ_GAME_TYPE_REGISTRY = {
     icon: markRaw(WandSparkles),
     requiresBackendAvailability: true,
     supportsListenIn: (state) =>
-      state.quiz_type === "trivia" && state.play_reveal_audio === true,
+      state.quiz_type === "trivia" && state.play_reveal_audio,
     usesRevealCountdown: true,
     revealPhaseLabelKey: "providers.music_quiz.phase_answer_revealed",
     adapters: {
       setup: markRaw(TriviaSetup),
       player: markRaw(TriviaPlayerRound),
-      hostPanel: markRaw(TriviaHostPanel),
       host: markRaw(TriviaHostRound),
       present: markRaw(TriviaPresentRound),
+      dashboard: markRaw(TriviaDashboardRound),
+    },
+  },
+  title_reveal: {
+    id: "title_reveal",
+    answerType: "hint_text",
+    labelKey: "providers.music_quiz.game_type_title_reveal",
+    descriptionKey: "providers.music_quiz.game_type_title_reveal_description",
+    howToPlayDescriptionKey:
+      "providers.music_quiz.how_to_play_title_reveal_description",
+    icon: markRaw(TextCursorInput),
+    requiresBackendAvailability: false,
+    supportsListenIn: true,
+    revealPhaseLabelKey: "providers.music_quiz.phase_enjoy_track",
+    answeringPromptKey: "providers.music_quiz.name_that_track",
+    // the round views only render the reveal, so they are shared with Guess the Song
+    adapters: {
+      setup: markRaw(TitleRevealSetup),
+      player: markRaw(GuessTheSongPlayerRound),
+      host: markRaw(GuessTheSongHostRound),
+      present: markRaw(GuessTheSongPresentRound),
+      dashboard: markRaw(GuessTheSongDashboardRound),
     },
   },
 } satisfies MusicQuizGameRegistry;

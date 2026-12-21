@@ -7,6 +7,7 @@
  */
 
 import { readSendspinPlayerId } from "@/helpers/sendspin_player_id";
+import { getIngressClientKey } from "@/helpers/ingress";
 import api from "@/plugins/api";
 import { authManager } from "@/plugins/auth";
 import { store } from "@/plugins/store";
@@ -37,8 +38,9 @@ function getSendspinProxyUrl(): string {
 
 /**
  * Create a proxy WebSocket connection.
- * In ingress mode, no auth message is needed (HA handles auth via headers).
- * Otherwise, sends auth message with token and client_id.
+ * Sends an auth message with token and client_id and waits for the reply.
+ * In ingress mode HA handles auth via headers, so the auth message carries the
+ * Ingress client key instead of a token.
  */
 function createProxyWebSocket(
   clientIdOverride?: string | null,
@@ -74,31 +76,34 @@ function createProxyWebSocket(
     let ready = false;
 
     ws.onopen = () => {
+      // A separate browser client supplies its own identity here. Null
+      // intentionally omits the session player binding entirely.
+      const clientId =
+        clientIdOverride === undefined
+          ? readSendspinPlayerId()
+          : clientIdOverride;
       if (isIngress) {
-        // In ingress mode, no auth message needed - connection is ready immediately
-        console.debug("[Sendspin] Proxy WebSocket connected (ingress mode)");
-        ready = true;
-        resolve(ws);
-      } else {
-        if (!token) {
-          ws.close();
-          resolve(null);
-          return;
-        }
-        // Send auth message with token
-        // A separate browser client supplies its own identity here. Null
-        // intentionally omits the session player binding entirely.
-        const clientId =
-          clientIdOverride === undefined
-            ? readSendspinPlayerId()
-            : clientIdOverride;
         console.debug("[Sendspin] Sending auth to proxy");
-        ws.send(sendspinProxyAuthMessage(token, clientId));
+        ws.send(
+          JSON.stringify({
+            type: "auth",
+            client_id: clientId ?? "",
+            ingress_client_key: getIngressClientKey(),
+          }),
+        );
+        return;
       }
+      if (!token) {
+        ws.close();
+        resolve(null);
+        return;
+      }
+      console.debug("[Sendspin] Sending auth to proxy");
+      ws.send(sendspinProxyAuthMessage(token, clientId));
     };
 
     ws.onmessage = () => {
-      if (!ready && !isIngress) {
+      if (!ready) {
         ready = true;
         console.debug("[Sendspin] Proxy WebSocket authenticated and ready");
         resolve(ws);
@@ -310,8 +315,8 @@ export async function createSendspinConnection(
 /**
  * WebSocket-like object that sendspin-js talks to.
  *
- * sendspin-js opens its socket with `new WebSocket(baseUrl + "/sendspin")`, which
- * the interceptor routes here. On the initial connect a bridge is pre-staged by
+ * sendspin-js opens its socket with `new WebSocket(url)` on a "/sendspin" URL,
+ * which the interceptor routes here. On the initial connect a bridge is pre-staged by
  * prepareSendspinSession(); on the library's own auto-reconnect no bridge is
  * staged, so this wrapper builds a fresh one on demand. Either way the bridge is
  * attached on a later microtask — after sendspin-js has wired its handlers and
@@ -381,7 +386,7 @@ class SendspinWebSocketWrapper {
     if (this.bridge) return this.bridge.readyState;
     // No bridge yet: CLOSED once close() was called or a close was delivered
     // (e.g. a failed rebuild), otherwise still CONNECTING.
-    return this.closed || this.closeFired ? 3 /* CLOSED */ : 0 /* CONNECTING */;
+    return this.closed || this.closeFired ? 3 /* CLOSED */ : 0; /* CONNECTING */
   }
 
   get bufferedAmount(): number {

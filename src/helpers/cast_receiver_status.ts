@@ -1,12 +1,7 @@
 import type { Player } from "@/plugins/api/interfaces";
 
 export type CastReceiverState =
-  | "connecting"
-  | "connected"
-  | "playing"
-  | "stopped"
-  | "error"
-  | "disconnected";
+  "connecting" | "connected" | "playing" | "stopped" | "error" | "disconnected";
 
 export type CastReceiverFailure =
   | "device_unavailable"

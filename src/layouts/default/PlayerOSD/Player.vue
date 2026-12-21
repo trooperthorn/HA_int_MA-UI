@@ -2,11 +2,11 @@
   <!-- Non-mobile: background gradient and player bar -->
   <template v-if="!useFloatingPlayer">
     <div class="mediacontrols-bg" :data-floating="useFloatingPlayer"></div>
-    <!-- the popouts find their top edge to hang above by this id -->
+    <MoveOrJoinOffer />
     <div
-      id="player-bar"
       class="mediacontrols"
       :data-compact="!getBreakpointValue('bp6')"
+      data-tour="player_bar"
     >
       <div class="mediacontrols-left">
         <PlayerTrackDetails
@@ -14,7 +14,7 @@
           :show-only-artist="getBreakpointValue('bp7') ? false : true"
           title-opens-details
           :color-palette="coverImageColorPalette"
-          :primary-color="$vuetify.theme.current.dark ? '#fff' : '#000'"
+          :primary-color="isDark ? '#fff' : '#000'"
         />
       </div>
       <div class="mediacontrols-bottom-center">
@@ -29,21 +29,9 @@
               :visible-components="{
                 repeat: { isVisible: getBreakpointValue('bp3') },
                 shuffle: { isVisible: getBreakpointValue('bp3') },
-                play: {
-                  isVisible: true,
-                  icon: {
-                    staticWidth: '48px',
-                    staticHeight: '48px',
-                  },
-                },
-                previous: {
-                  isVisible: getBreakpointValue('bp3'),
-                  icon: { staticWidth: '48px', staticHeight: '48px' },
-                },
-                next: {
-                  isVisible: getBreakpointValue('bp3'),
-                  icon: { staticWidth: '48px', staticHeight: '48px' },
-                },
+                play: { isVisible: true, buttonClass: 'size-12' },
+                previous: { isVisible: getBreakpointValue('bp3') },
+                next: { isVisible: getBreakpointValue('bp3') },
               }"
             />
 
@@ -81,7 +69,8 @@
   <!-- Mobile: floating player with volume slider inside container -->
   <div v-else class="mediacontrols-mobile-container">
     <div class="mediacontrols-bg" :data-floating="useFloatingPlayer"></div>
-    <div class="mediacontrols" :data-mobile="true">
+    <MoveOrJoinOffer floating />
+    <div class="mediacontrols" :data-mobile="true" data-tour="player_bar">
       <!-- the whole card opens the player, so the empty space around the
            track details is clickable too; the controls stop their own clicks -->
       <div class="mediacontrols-left" @click="openActivePlayer">
@@ -90,7 +79,7 @@
           :show-only-artist="true"
           :compact="true"
           :color-palette="coverImageColorPalette"
-          :primary-color="$vuetify.theme.current.dark ? '#fff' : '#000'"
+          :primary-color="isDark ? '#fff' : '#000'"
         />
       </div>
       <div class="mediacontrols-bottom-right">
@@ -99,31 +88,34 @@
           <PlayerBarGroupControl floating />
           <!-- player mobile control buttons -->
           <PlayerControls
+            :style="{ '--play-icon-color': floatingControlColor }"
             :visible-components="{
               repeat: { isVisible: false },
               shuffle: { isVisible: false },
-              previous: {
-                isVisible: true,
-                icon: { staticWidth: '28px', staticHeight: '28px' },
-              },
+              previous: { isVisible: true },
               play: {
                 isVisible: true,
-                icon: {
-                  staticWidth: '40px',
-                  staticHeight: '40px',
-                },
+                // full strength like the grouping button beside it: the faded
+                // rest only lifts on hover, which a touch device never reaches.
+                // Play stays the primary action but is outlined here, so the
+                // compact row does not read as a solid block
+                buttonClass:
+                  'size-10 opacity-100 border-2 border-current bg-transparent dark:bg-transparent',
                 size: 18,
+                // the thin outline makes the usual gap look loose
+                spinnerGap: 1,
               },
-              next: {
-                isVisible: true,
-                icon: { staticWidth: '28px', staticHeight: '28px' },
-              },
+              next: { isVisible: true },
             }"
           />
         </div>
       </div>
     </div>
-    <div v-if="store.activePlayer" class="volume-slider">
+    <div
+      v-if="store.activePlayer"
+      class="volume-slider"
+      data-player-volume-trigger
+    >
       <PlayerVolume
         :player="store.activePlayer"
         width="100%"
@@ -131,7 +123,9 @@
         :enable-popout="false"
         :request-expand-on-group-tap="true"
         :expand-on-touch="true"
-        @toggle-group-expansion="showMobileVolumeControls = true"
+        @toggle-group-expansion="
+          showMobileVolumeControls = !showMobileVolumeControls
+        "
       />
     </div>
     <PlayerBarMobileVolumeSheet
@@ -143,13 +137,14 @@
 </template>
 
 <script setup lang="ts">
+import { isDark } from "@/composables/useThemePreference";
 import { ImageColorPalette, paletteFromServer } from "@/helpers/utils";
 import { getBreakpointValue } from "@/plugins/breakpoint";
 import { store } from "@/plugins/store";
-import vuetify from "@/plugins/vuetify";
 import { computed, ref, watch } from "vue";
 import PlayerBarGroupControl from "./PlayerBarGroupControl.vue";
 import PlayerBarMobileVolumeSheet from "./PlayerBarMobileVolumeSheet.vue";
+import MoveOrJoinOffer from "./MoveOrJoinOffer.vue";
 import FavoriteMenuBtn from "./PlayerControlBtn/FavoriteMenuBtn.vue";
 import PlaybackSpeedBtn from "./PlayerControlBtn/PlaybackSpeedBtn.vue";
 import QueueBtn from "./PlayerControlBtn/QueueBtn.vue";
@@ -187,7 +182,7 @@ const coverImageColorPalette = computed<ImageColorPalette>(() =>
 );
 
 const backgroundColor = computed(() => {
-  if (vuetify.theme.current.value.dark) {
+  if (isDark.value) {
     if (coverImageColorPalette.value && coverImageColorPalette.value.darkColor)
       return coverImageColorPalette.value.darkColor;
     return "#CCCCCC26";
@@ -201,17 +196,13 @@ const backgroundColor = computed(() => {
 // controls key off the theme contrast colour instead of the flat grey the
 // other player bars use
 const floatingControlColor = computed(() =>
-  vuetify.theme.current.value.dark
-    ? "rgba(255, 255, 255, 0.82)"
-    : "rgba(0, 0, 0, 0.72)",
+  isDark.value ? "rgba(255, 255, 255, 0.82)" : "rgba(0, 0, 0, 0.72)",
 );
 
-const themeColor = computed(() =>
-  vuetify.theme.current.value.dark ? "#fff" : "#000",
-);
+const themeColor = computed(() => (isDark.value ? "#fff" : "#000"));
 
 const playIconStyle = computed(() => ({
-  "--play-icon-color": vuetify.theme.current.value.dark ? "#212121" : "#fff",
+  "--play-icon-color": isDark.value ? "#212121" : "#fff",
 }));
 
 watch(
@@ -265,21 +256,6 @@ watch(
     :deep(.player-control-button[data-active="true"]),
     :deep(.player-control-button[data-state="open"]) {
       color: var(--primary) !important;
-    }
-    /* Icon.vue rests its buttons at 0.62 and only lifts them on hover, which a
-       touch device never reaches, so play looked faded next to the grouping
-       button beside it */
-    :deep(.icon-container--button:not(.icon-container--disabled)) {
-      opacity: 1;
-    }
-    /* play stays the primary action but is outlined here, so the compact row
-       does not read as a solid block */
-    :deep(.play-btn-icon) {
-      min-width: 40px;
-      min-height: 40px;
-      border: 2px solid currentColor;
-      background-color: transparent;
-      color: v-bind(floatingControlColor);
     }
     .mediacontrols-bottom-right {
       margin-right: 0;
@@ -527,8 +503,12 @@ watch(
     height: 72px !important;
   }
 
+  /* a long name grows into the room left of the volume button, up to the
+     width the button has from 1100px */
   .mediacontrols :deep(.player-bar-player-button) {
-    width: 64px !important;
+    width: auto !important;
+    min-width: 64px !important;
+    max-width: 80px;
     height: 72px !important;
   }
 }

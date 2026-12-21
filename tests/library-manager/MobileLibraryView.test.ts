@@ -4,7 +4,7 @@ import {
   handleMediaItemClick,
   handleMenuBtnClick,
 } from "@/helpers/media_item_actions";
-import { MediaType } from "@/plugins/api/interfaces";
+import { MediaType, SortDirection, SortField } from "@/plugins/api/interfaces";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -170,7 +170,8 @@ describe("MobileLibraryView", () => {
       undefined,
       100,
       0,
-      "timestamp_added_desc",
+      SortField.TIMESTAMP_ADDED,
+      SortDirection.DESC,
       true,
       undefined,
     );
@@ -267,7 +268,8 @@ describe("MobileLibraryView", () => {
       undefined,
       100,
       0,
-      "timestamp_added_desc",
+      SortField.TIMESTAMP_ADDED,
+      SortDirection.DESC,
       undefined,
       "filesystem_local--1",
     );

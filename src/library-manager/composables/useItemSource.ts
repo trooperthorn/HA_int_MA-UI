@@ -10,6 +10,8 @@ import { api } from "@/plugins/api";
 import {
   EventType,
   MediaType,
+  SortDirection,
+  SortField,
   type BackgroundTask,
   type EventMessage,
   type Track,
@@ -49,6 +51,22 @@ const listOf = (values: string[] | undefined) =>
 const idsOf = (values: number[] | undefined) =>
   values && values.length > 0 ? values : undefined;
 
+// the manager keeps a sort as one key ("name", "duration_desc"); the server
+// takes the field and the direction apart
+const SORT_FIELD_ALIASES: Record<string, SortField> = {
+  track_artist_name: SortField.ARTIST_NAME,
+  album_artist_name: SortField.ARTIST_NAME,
+};
+
+export function serverSort(sortBy: string): [SortField, SortDirection] {
+  const desc = sortBy.endsWith("_desc");
+  const key = desc ? sortBy.slice(0, -"_desc".length) : sortBy;
+  return [
+    SORT_FIELD_ALIASES[key] ?? (key as SortField),
+    desc ? SortDirection.DESC : SortDirection.ASC,
+  ];
+}
+
 async function fetchLibraryPage(
   filter: ItemFilter,
   limit: number,
@@ -58,6 +76,7 @@ async function fetchLibraryPage(
   const search = filter.search || undefined;
   const provider = listOf(filter.provider);
   const genre = idsOf(filter.genreIds);
+  const [sortField, sortDirection] = serverSort(filter.sortBy);
   switch (filter.mediaType) {
     case MediaType.ARTIST:
       return api.getLibraryArtists(
@@ -65,7 +84,8 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         filter.albumArtistsOnly || undefined,
         provider,
         genre,
@@ -76,7 +96,8 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         undefined,
         provider,
         genre,
@@ -87,7 +108,8 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         provider,
         genre,
       );
@@ -97,7 +119,8 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        order_by: filter.sortBy,
+        sort_field: sortField,
+        sort_direction: sortDirection,
         provider,
       });
     default:
@@ -106,7 +129,8 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         provider,
         genre,
       );
@@ -411,7 +435,7 @@ export function useItemSource(
         current.search || undefined,
         TRACK_PAGE_SIZE,
         rawOffset,
-        current.sortBy,
+        ...serverSort(current.sortBy),
         listOf(current.provider),
         idsOf(current.genreIds),
       );

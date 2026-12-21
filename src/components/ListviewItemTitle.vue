@@ -1,27 +1,15 @@
 <template>
-  <span
-    v-if="item.media_type == MediaType.FOLDER"
-    class="v-list-item-title"
-    :class="{ 'checkbox-label': showCheckboxes }"
-  >
+  <span v-if="item.media_type == MediaType.FOLDER" class="v-list-item-title">
     <span>{{ getBrowseFolderName(item as BrowseFolder) }}</span>
   </span>
   <span
     v-else
-    :class="{
-      'is-playing': isPlaying,
-      'checkbox-label': showCheckboxes,
-      'album-track-title': !showCheckboxes,
-    }"
-    class="v-list-item-title"
+    :class="{ 'is-playing': isPlaying }"
+    class="v-list-item-title album-track-title"
   >
     {{ displayName }}
     <span v-if="'version' in item && item.version"> ({{ item.version }}) </span>
-    <span
-      v-if="item.media_type == MediaType.TRACK && item.metadata?.release_date"
-    >
-      ({{ new Date(item.metadata.release_date).getUTCFullYear() }})
-    </span>
+    <span v-if="releaseYear"> ({{ releaseYear }}) </span>
   </span>
   <!-- explicit icon -->
   <template
@@ -36,12 +24,10 @@
         <span
           :aria-label="t('tooltip.explicit')"
           tabindex="0"
-          :class="{ 'explicit-icon-align': !showCheckboxes }"
+          class="explicit-icon-align"
         >
-          <v-icon
-            :class="{ 'explicit-icon-margin-left': showCheckboxes }"
-            icon="mdi-alpha-e-box"
-            width="35"
+          <ExplicitIcon
+            class="inline-block size-6 shrink-0 scale-90 align-middle [&_text]:fill-background"
           />
         </span>
       </TooltipTrigger>
@@ -53,13 +39,15 @@
 </template>
 
 <script setup lang="ts">
+import ExplicitIcon from "@/components/icons/ExplicitIcon.vue";
 import { parseBool } from "@/helpers/parse";
-import { getBrowseFolderName } from "@/helpers/utils";
+import { getBrowseFolderName, getTrackReleaseYear } from "@/helpers/utils";
 import {
   MediaType,
   type BrowseFolder,
   type MediaItemType,
 } from "@/plugins/api/interfaces";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import {
@@ -72,25 +60,25 @@ import {
 export interface Props {
   displayName?: string;
   item: MediaItemType;
-  showCheckboxes?: boolean;
+  parentItem?: MediaItemType;
   isPlaying?: boolean;
 }
 
 // global refs
 const { t } = useI18n();
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   displayName: "",
-  showCheckboxes: false,
+  parentItem: undefined,
   isPlaying: false,
 });
+
+const releaseYear = computed(() =>
+  getTrackReleaseYear(props.item, props.parentItem),
+);
 </script>
 
 <style scoped>
-.checkbox-label {
-  margin-left: 23px;
-}
-
 .album-track-title {
   font-size: 0.9375rem;
   font-weight: 500;
@@ -107,11 +95,5 @@ withDefaults(defineProps<Props>(), {
   display: inline-flex;
   vertical-align: middle;
   margin-left: 12px;
-}
-
-/* When checkbox is displayed, explicit icon will be shown to the right of the title.
-   This adds a bit of spacing between the title and the explicit icon. */
-.explicit-icon-margin-left {
-  margin-left: 0.1em;
 }
 </style>

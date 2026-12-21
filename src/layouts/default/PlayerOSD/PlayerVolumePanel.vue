@@ -3,9 +3,7 @@
     <div data-panel-drag-region class="border-b px-4 pt-1 pb-3">
       <div class="min-w-0 ml-1">
         <p class="text-base font-semibold">{{ $t("volume") }}</p>
-        <p class="text-muted-foreground truncate text-xs">
-          {{ playerDisplayName }}
-        </p>
+        <PlayerName :player="player" class="text-muted-foreground text-xs" />
       </div>
     </div>
 
@@ -25,7 +23,7 @@
               class="text-muted-foreground"
             />
             <span class="truncate text-xs font-medium">
-              {{ volumePlayer.name }}
+              {{ getPlayerDisplayName(volumePlayer) }}
             </span>
           </div>
           <PlayerVolume
@@ -60,9 +58,9 @@
 
 <script setup lang="ts">
 import PlayerIcon from "@/components/PlayerIcon.vue";
+import PlayerName from "@/components/PlayerName.vue";
 import { Separator } from "@/components/ui/separator";
-import { isPlayerGrouped } from "@/helpers/players";
-import { getPlayerName } from "@/helpers/utils";
+import { getPlayerDisplayName, isPlayerGrouped } from "@/helpers/players";
 import { api } from "@/plugins/api";
 import {
   type Player,
@@ -84,7 +82,6 @@ const props = withDefaults(
 );
 
 const grouped = computed(() => isPlayerGrouped(props.player));
-const playerDisplayName = computed(() => getPlayerName(props.player, 36));
 
 // the same panel backs the desktop volume popout, where a pointer has no
 // trouble with the resting rail
@@ -104,9 +101,11 @@ const volumePlayers = computed(() => {
         player.volume_control !== PLAYER_CONTROL_NONE,
     )
     .sort((left, right) =>
-      left.name.localeCompare(right.name, undefined, {
-        sensitivity: "base",
-      }),
+      getPlayerDisplayName(left).localeCompare(
+        getPlayerDisplayName(right),
+        undefined,
+        { sensitivity: "base" },
+      ),
     );
 });
 </script>

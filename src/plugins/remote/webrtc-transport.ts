@@ -7,7 +7,11 @@
  * Security: Uses DTLS certificate pinning for server authentication.
  */
 
-import { BaseTransport, TransportState } from "./transport";
+import {
+  BaseTransport,
+  MessageTooLargeError,
+  TransportState,
+} from "./transport";
 import { SignalingClient, IceServerConfig } from "./signaling";
 import {
   verifyAndSanitizeSdp,
@@ -50,11 +54,20 @@ const FALLBACK_ICE_SERVERS: IceServerConfig[] = [
 const STABLE_CONNECTION_THRESHOLD_MS = 5000;
 
 // Proxied HTTP requests (album art, previews) get their own channel so their large
-// payloads don't hold up API messages. Older servers take a label they don't know for
-// the API channel itself, so the channel is only opened once the server reports it
-// knows this one.
+// payloads don't hold up API messages.
 const HTTP_PROXY_CHANNEL_LABEL = "http_proxy";
-const HTTP_PROXY_CHANNEL_SCHEMA_VERSION = 49;
+
+// Must match the server gateway (remote_access/gateway.py), which shares this frame format.
+const DATA_CHANNEL_CHUNK_SIZE = 64 * 1024;
+const DATA_CHANNEL_CHUNK_OVERHEAD = 128;
+const CHUNK_FRAME_TYPE = "__chunk__";
+// The gateway closes the session on a message of this size or more, so refuse it here.
+const DATA_CHANNEL_INBOUND_MAX_BYTES = 4 * 1024 * 1024;
+// Base64 encodes every 3 bytes as 4 characters.
+const BASE64_BYTES_PER_GROUP = 3;
+const BASE64_CHARS_PER_GROUP = 4;
+// JavaScriptCore caps a call at about 64K arguments, so bytes are spread in slices.
+const FROM_CHAR_CODE_SLICE = 8192;
 
 export class WebRTCTransport extends BaseTransport {
   private options: Required<WebRTCTransportOptions>;
@@ -86,20 +99,11 @@ export class WebRTCTransport extends BaseTransport {
     }
   >();
   // Reassembly buffers for oversized messages the server splits into chunks, keyed by group id.
-  // Group ids are unique across channels, so the dispatch of the channel a group started on
-  // is kept with it.
   private chunkGroups = new Map<
     number,
-    {
-      count: number;
-      parts: string[];
-      received: number;
-      dispatch: (data: string) => void;
-    }
+    { count: number; parts: string[]; received: number }
   >();
-  // Stable identity, so a closing proxy channel can find the groups it started.
-  private readonly dispatchHttpProxy = (data: string): void =>
-    this.handleHttpProxyMessage(data);
+  private chunkGroupSeq = 0;
   // Response being reassembled on the proxy channel: its header, then raw body frames.
   private pendingProxyBody: {
     id: string;
@@ -201,7 +205,55 @@ export class WebRTCTransport extends BaseTransport {
     if (!this.dataChannel || this.dataChannel.readyState !== "open") {
       throw new Error("DataChannel is not open");
     }
-    this.dataChannel.send(data);
+    const bytes = new TextEncoder().encode(data);
+    if (bytes.length >= DATA_CHANNEL_INBOUND_MAX_BYTES) {
+      throw new MessageTooLargeError();
+    }
+    // Chunk only what cannot go whole: an older gateway closes the session on a chunk frame.
+    const limit =
+      this.peerConnection?.sctp?.maxMessageSize ?? DATA_CHANNEL_CHUNK_SIZE;
+    if (bytes.length <= limit) {
+      this.dataChannel.send(data);
+      return;
+    }
+    for (const frame of this.buildChunkFrames(bytes, limit)) {
+      this.dataChannel.send(frame);
+    }
+  }
+
+  private buildChunkFrames(bytes: Uint8Array, limit: number): string[] {
+    const pieceSize = Math.min(
+      DATA_CHANNEL_CHUNK_SIZE,
+      Math.floor(
+        (limit - DATA_CHANNEL_CHUNK_OVERHEAD) / BASE64_CHARS_PER_GROUP,
+      ) * BASE64_BYTES_PER_GROUP,
+    );
+    const id = ++this.chunkGroupSeq;
+    const count = Math.ceil(bytes.length / pieceSize);
+    const frames: string[] = [];
+    for (let seq = 0; seq < count; seq++) {
+      const piece = bytes.subarray(seq * pieceSize, (seq + 1) * pieceSize);
+      frames.push(
+        JSON.stringify({
+          type: CHUNK_FRAME_TYPE,
+          id,
+          seq,
+          count,
+          b64: this.bytesToBase64(piece),
+        }),
+      );
+    }
+    return frames;
+  }
+
+  private bytesToBase64(bytes: Uint8Array): string {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += FROM_CHAR_CODE_SLICE) {
+      binary += String.fromCharCode(
+        ...bytes.subarray(i, i + FROM_CHAR_CODE_SLICE),
+      );
+    }
+    return btoa(binary);
   }
 
   private setupSignalingHandlers(): void {
@@ -286,36 +338,21 @@ export class WebRTCTransport extends BaseTransport {
       this.emit("error", new Error("Data channel error"));
     };
 
-    this.attachMessageHandler(this.dataChannel, (data) =>
-      this.dispatchMessage(data),
-    );
-  }
-
-  /**
-   * Deliver a channel's incoming messages to a dispatch function.
-   *
-   * @param channel - Channel to read from.
-   * @param dispatch - Receives every whole message from that channel.
-   */
-  private attachMessageHandler(
-    channel: RTCDataChannel,
-    dispatch: (data: string) => void,
-  ): void {
-    channel.onmessage = (event) => {
+    this.dataChannel.onmessage = (event) => {
       // The server splits oversized messages into "__chunk__" frames; reassemble them
       // before dispatching. Everything else is a whole message.
       if (typeof event.data === "string") {
         try {
           const frame = JSON.parse(event.data);
-          if (frame.type === "__chunk__") {
-            this.handleChunk(frame, dispatch);
+          if (frame.type === CHUNK_FRAME_TYPE) {
+            this.handleChunk(frame);
             return;
           }
         } catch {
           // not a JSON chunk frame; fall through to normal dispatch
         }
       }
-      dispatch(event.data);
+      this.dispatchMessage(event.data);
     };
   }
 
@@ -327,9 +364,9 @@ export class WebRTCTransport extends BaseTransport {
         this.handleHttpProxyResponse(parsed);
         return;
       }
-      // server_info is the first message on this channel and carries the schema version.
+      // open the proxy channel once server_info, the first message on this channel, arrives
       if (typeof parsed.schema_version === "number") {
-        this.maybeOpenHttpProxyChannel(parsed.schema_version);
+        this.maybeOpenHttpProxyChannel();
       }
     } catch {
       // not JSON or not an HTTP proxy response
@@ -356,18 +393,7 @@ export class WebRTCTransport extends BaseTransport {
     } catch {
       return; // not JSON; nothing on this channel to dispatch
     }
-    // a hex response big enough to be split arrives as chunk frames to reassemble first
-    if (parsed.type === "__chunk__") {
-      this.handleChunk(parsed, this.dispatchHttpProxy);
-      return;
-    }
     if (parsed.type !== "http-proxy-response") return;
-    // a response without a body length is the hex-in-JSON form, which a server that
-    // predates the binary framing still answers with
-    if (typeof parsed.size !== "number") {
-      this.handleHttpProxyResponse(parsed);
-      return;
-    }
     // no point buffering frames for a request that already gave up
     if (!this.httpProxyCallbacks.has(parsed.id)) return;
     this.pendingProxyBody = {
@@ -403,13 +429,8 @@ export class WebRTCTransport extends BaseTransport {
     });
   }
 
-  private maybeOpenHttpProxyChannel(schemaVersion: number): void {
-    if (
-      this.httpProxyChannelRequested ||
-      schemaVersion < HTTP_PROXY_CHANNEL_SCHEMA_VERSION
-    ) {
-      return;
-    }
+  private maybeOpenHttpProxyChannel(): void {
+    if (this.httpProxyChannelRequested) return;
     this.httpProxyChannelRequested = true;
     void this.openHttpProxyChannel();
   }
@@ -429,11 +450,6 @@ export class WebRTCTransport extends BaseTransport {
       channel.onclose = () => {
         // a response cut off mid-transfer can never be completed, so drop what it left
         this.pendingProxyBody = null;
-        for (const [id, group] of this.chunkGroups) {
-          if (group.dispatch === this.dispatchHttpProxy) {
-            this.chunkGroups.delete(id);
-          }
-        }
         if (this.httpProxyChannel === channel) {
           this.httpProxyChannel = null;
         }
@@ -455,22 +471,18 @@ export class WebRTCTransport extends BaseTransport {
     }
   }
 
-  private handleChunk(
-    frame: {
-      id: number;
-      seq: number;
-      count: number;
-      b64: string;
-    },
-    dispatch: (data: string) => void,
-  ): void {
+  private handleChunk(frame: {
+    id: number;
+    seq: number;
+    count: number;
+    b64: string;
+  }): void {
     let pending = this.chunkGroups.get(frame.id);
     if (!pending) {
       pending = {
         count: frame.count,
         parts: Array.from<string>({ length: frame.count }),
         received: 0,
-        dispatch,
       };
       this.chunkGroups.set(frame.id, pending);
     }
@@ -482,7 +494,7 @@ export class WebRTCTransport extends BaseTransport {
 
     this.chunkGroups.delete(frame.id);
     const bytes = this.base64PartsToBytes(pending.parts);
-    pending.dispatch(new TextDecoder().decode(bytes));
+    this.dispatchMessage(new TextDecoder().decode(bytes));
   }
 
   private base64PartsToBytes(parts: string[]): Uint8Array {

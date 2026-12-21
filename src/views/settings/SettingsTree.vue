@@ -37,15 +37,14 @@
         <ChevronRight v-else :size="12" />
       </button>
       <span v-else class="settings-tree__chevron"></span>
-      <!-- fixed-size box: Icon's container otherwise stretches to fill the
-           row and pushes the label to the far right -->
+      <!-- fixed-size box, so every label starts at the same place -->
       <span class="settings-tree__icon">
         <ProviderIcon
           v-if="row.node.providerDomain"
           :domain="row.node.providerDomain"
           :size="14"
         />
-        <Icon v-else-if="row.node.icon" :icon="row.node.icon" size="14" />
+        <component :is="row.node.icon" v-else-if="row.node.icon" :size="14" />
       </span>
       <span class="settings-tree__label">{{ row.node.label }}</span>
     </div>
@@ -53,12 +52,18 @@
 </template>
 
 <script setup lang="ts">
-import { ChevronDown, ChevronRight } from "@lucide/vue";
-import { computed, onMounted, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
-import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
-import Icon from "@/components/Icon.vue";
 import ProviderIcon from "@/components/ProviderIcon.vue";
+import { embeddedProviderDomain } from "@/helpers/provider_domain";
+import { providerListType } from "@/helpers/settings_pages";
+import {
+  availableSettingsSections,
+  isSettingsDialog,
+  providerListName,
+  providerOwnPage,
+  routeSettingsPage,
+  sectionPages,
+  type SettingsMenuPage,
+} from "@/helpers/settings_sections";
 import { api, ConnectionState } from "@/plugins/api";
 import {
   ProviderType,
@@ -67,30 +72,46 @@ import {
   Scope,
 } from "@/plugins/api/interfaces";
 import { authManager } from "@/plugins/auth";
-import { requireServerVersion } from "@/plugins/api/helpers";
-import { availableSettingsSections } from "@/helpers/settings_sections";
+import { eventbus, type SetupFlowDialogEvent } from "@/plugins/eventbus";
+import {
+  AudioWaveform,
+  ChevronDown,
+  ChevronRight,
+  Cog,
+  Copy,
+  Database,
+  Globe,
+  Keyboard,
+  LayoutList,
+  ListMusic,
+  ListOrdered,
+  Music,
+  Speaker,
+  Tag,
+  Waypoints,
+} from "@lucide/vue";
+import { computed, onMounted, ref, watch, type Component } from "vue";
+import { useI18n } from "vue-i18n";
+import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 export interface SettingsTreeNode {
   id: string;
   label: string;
-  icon?: string;
+  icon?: Component;
   providerDomain?: string;
-  route: RouteLocationRaw;
+  // a node opens a page, or the dialog of a section that has no page
+  route?: RouteLocationRaw;
+  dialog?: SetupFlowDialogEvent;
   children?: SettingsTreeNode[];
 }
 
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-// upstream's helpers/settings_sections.ts carries the same section list this
-// fork used to keep its own copy of, with a scope per section instead of an
-// admin flag; the fork copy is gone
-const sections = computed(() =>
-  availableSettingsSections(
-    (scope) => authManager.hasScope(scope),
-    requireServerVersion,
-  ),
-);
+const hasScope = (scope: Scope) => authManager.hasScope(scope);
+// upstream's helpers/settings_sections.ts carries the sections of the settings
+// overview and the pages below them; the tree shows the same menu
+const sections = computed(() => availableSettingsSections(hasScope));
 
 const treeRef = ref<HTMLElement | null>(null);
 const focusedId = ref<string | null>(null);
@@ -114,7 +135,7 @@ async function loadChildren() {
   try {
     const configs = await api.getCoreConfigs();
     coreConfigs.value = configs
-      // the task list node below stands in for the background tasks module
+      // the task list page of the menu stands in for the background tasks module
       .filter((config) => config.domain !== "background_tasks")
       .sort((a, b) => coreName(a.domain).localeCompare(coreName(b.domain)));
   } catch (err) {
@@ -138,103 +159,101 @@ function coreName(domain: string) {
 
 // ---- nodes -------------------------------------------------------------------
 
-const CORE_ICONS: Record<string, string> = {
-  cache: "mdi-database",
-  metadata: "mdi-tag",
-  music: "mdi-music",
-  players: "mdi-speaker",
-  player_queues: "mdi-playlist-play",
-  streams: "mdi-waveform",
-  webserver: "mdi-web",
+const CORE_ICONS: Record<string, Component> = {
+  cache: Database,
+  metadata: Tag,
+  music: Music,
+  players: Speaker,
+  player_queues: ListMusic,
+  streams: AudioWaveform,
+  webserver: Globe,
 };
 
+// what the tree lists below a page of the menu besides the pages the menu
+// itself has there: the music sources, the core modules, and this fork's own
+// frontend pages
+function extraChildren(key: string): SettingsTreeNode[] {
+  if (key === "music") {
+    return musicProviders.value.map((config) => ({
+      id: `provider:${config.instance_id}`,
+      label: providerName(config),
+      providerDomain: config.domain,
+      route: {
+        name: "editprovider",
+        params: { instanceId: config.instance_id },
+      },
+    }));
+  }
+  if (key === "system") {
+    return coreConfigs.value.map((config) => ({
+      id: `core:${config.domain}`,
+      label: coreName(config.domain),
+      icon: CORE_ICONS[config.domain] ?? Cog,
+      route: { name: "editcore", params: { domain: config.domain } },
+    }));
+  }
+  if (key === "interface") {
+    return [
+      {
+        id: "frontendlibraryview",
+        label: t("settings.library_view.title"),
+        icon: LayoutList,
+        route: { name: "frontendlibraryview" },
+      },
+      {
+        id: "frontendduplicates",
+        label: t("settings.duplicates.title"),
+        icon: Copy,
+        route: { name: "frontendduplicates" },
+      },
+      {
+        id: "frontendflow",
+        label: t("settings.flow.title"),
+        icon: Waypoints,
+        route: { name: "frontendflow" },
+      },
+      {
+        id: "frontendkeyboard",
+        label: t("settings.keyboard.title"),
+        icon: Keyboard,
+        route: { name: "frontendkeyboard" },
+      },
+      {
+        id: "frontendplayermenu",
+        label: t("settings.player_menu"),
+        icon: ListOrdered,
+        route: { name: "frontendplayermenu" },
+      },
+    ];
+  }
+  return [];
+}
+
+function pageNode(page: SettingsMenuPage): SettingsTreeNode {
+  const children = [
+    ...sectionPages(page.key, hasScope).map(pageNode),
+    ...extraChildren(page.key),
+  ];
+  return {
+    id: page.key,
+    label: t(page.label),
+    icon: page.icon,
+    route: page.route,
+    children: children.length ? children : undefined,
+  };
+}
+
 const nodes = computed<SettingsTreeNode[]>(() =>
-  sections.value.map((section) => {
-    const node: SettingsTreeNode = {
-      id: section.name,
-      label: t(section.label),
-      icon: section.icon,
-      route: section.route,
-    };
-    if (section.name === "music_providers") {
-      node.children = musicProviders.value.map((config) => ({
-        id: `provider:${config.instance_id}`,
-        label: providerName(config),
-        providerDomain: config.domain,
-        route: {
-          name: "editprovider",
-          params: { instanceId: config.instance_id },
-        },
-      }));
-    } else if (section.name === "system") {
-      node.children = [
-        ...coreConfigs.value.map((config) => ({
-          id: `core:${config.domain}`,
-          label: coreName(config.domain),
-          icon: CORE_ICONS[config.domain] ?? "mdi-cog",
-          route: { name: "editcore", params: { domain: config.domain } },
-        })),
-        {
-          id: "backgroundtasks",
-          label: t("background_tasks.title"),
-          icon: "mdi-progress-clock",
-          route: { name: "backgroundtasks" },
-        },
-        {
-          id: "diagnostics",
-          label: t("settings.diagnostics"),
-          icon: "mdi-stethoscope",
-          route: { name: "diagnostics" },
-        },
-        {
-          id: "genremanagement",
-          label: t("settings.genre_management"),
-          icon: "mdi-tag-multiple",
-          route: { name: "genremanagement" },
-        },
-      ];
-    } else if (section.name === "frontend") {
-      node.children = [
-        {
-          id: "frontendsettings",
-          label: t("settings.appearance"),
-          icon: "mdi-palette",
-          route: { name: "frontendsettings" },
-        },
-        {
-          id: "frontendlibraryview",
-          label: t("settings.library_view.title"),
-          icon: "mdi-view-list",
-          route: { name: "frontendlibraryview" },
-        },
-        {
-          id: "frontendduplicates",
-          label: t("settings.duplicates.title"),
-          icon: "mdi-content-duplicate",
-          route: { name: "frontendduplicates" },
-        },
-        {
-          id: "frontendflow",
-          label: t("settings.flow.title"),
-          icon: "mdi-sitemap",
-          route: { name: "frontendflow" },
-        },
-        {
-          id: "frontendkeyboard",
-          label: t("settings.keyboard.title"),
-          icon: "mdi-keyboard",
-          route: { name: "frontendkeyboard" },
-        },
-        {
-          id: "frontendplayermenu",
-          label: t("settings.player_menu"),
-          icon: "mdi-format-list-bulleted",
-          route: { name: "frontendplayermenu" },
-        },
-      ];
-    }
-    return node;
-  }),
+  sections.value.map((section) =>
+    isSettingsDialog(section)
+      ? {
+          id: section.key,
+          label: t(section.label),
+          icon: section.icon,
+          dialog: section.dialog,
+        }
+      : pageNode(section),
+  ),
 );
 
 // ---- which node the route is on ----------------------------------------------
@@ -242,68 +261,51 @@ const nodes = computed<SettingsTreeNode[]>(() =>
 const activeId = computed(() => {
   const name = route.name?.toString() ?? "";
   const params = route.params;
-  const types = (route.query.types as string | undefined)?.split(",")[0];
   if (name === "editprovider") {
     const instanceId = params.instanceId as string;
-    const domain = instanceId.split("--")[0];
-    const type =
-      api.getProvider(instanceId)?.type ?? api.providerManifests[domain]?.type;
+    const domain = embeddedProviderDomain(instanceId);
+    const manifest = api.providerManifests[domain];
+    const type = api.getProvider(instanceId)?.type ?? manifest?.type;
     if (type === ProviderType.MUSIC) return `provider:${instanceId}`;
-    if (type === ProviderType.PLAYER) return "player_providers";
-    if (type === ProviderType.METADATA) return "metadata_providers";
-    if (type === ProviderType.PLUGIN) return "plugin_providers";
-    return "audio_analysis_providers";
+    // any other provider is managed on a settings page of its own, or on the
+    // page listing its type
+    return (
+      providerOwnPage(domain)?.key ??
+      providerListName(type && providerListType(type, manifest?.provides)) ??
+      "music"
+    );
   }
   if (name === "editcore") return `core:${params.domain as string}`;
-  if (name === "providersettings") {
-    if (types === "player") return "player_providers";
-    if (types === "metadata") return "metadata_providers";
-    if (types === "plugin") return "plugin_providers";
-    if (types === "audio_analysis") return "audio_analysis_providers";
-    return "music_providers";
-  }
-  if (["backgroundtasks", "diagnostics", "genremanagement"].includes(name)) {
-    return name;
-  }
-  if (name === "audioanalysissettings") return "system";
-  if (
-    name.startsWith("editplayer") ||
-    name === "editqueue" ||
-    name === "addgroup" ||
-    name === "playersettings"
-  ) {
-    return "players";
-  }
-  if (name === "frontendsettings") return "frontendsettings";
+  if (name.startsWith("editplayer") || name === "editqueue") return "players";
   if (name.startsWith("frontend")) return name;
-  if (name === "systemsettings") return "system";
-  if (name === "profile") return "profile";
-  if (name === "usersettings") return "users";
-  if (name === "remoteaccesssettings") return "remote_access";
-  if (name === "aboutsettings") return "about";
-  return "";
+  return routeSettingsPage(name)?.key ?? "";
 });
 
-// the branch holding the active node is always open
-watch(
-  activeId,
-  (id) => {
-    for (const node of nodes.value) {
-      if (node.children?.some((child) => child.id === id)) {
-        expanded.value = new Set(expanded.value).add(node.id);
-      }
-    }
-  },
-  { immediate: true },
-);
-watch(nodes, () => {
-  const id = activeId.value;
-  for (const node of nodes.value) {
-    if (node.children?.some((child) => child.id === id)) {
-      expanded.value = new Set(expanded.value).add(node.id);
-    }
+// the nodes above a node, from its section down to the node holding it
+function ancestorsOf(
+  id: string,
+  list: SettingsTreeNode[] = nodes.value,
+  trail: SettingsTreeNode[] = [],
+): SettingsTreeNode[] | undefined {
+  for (const node of list) {
+    if (node.id === id) return trail;
+    const found =
+      node.children && ancestorsOf(id, node.children, [...trail, node]);
+    if (found) return found;
   }
-});
+  return undefined;
+}
+
+// the branches holding the active node are always open
+function openActiveBranch() {
+  const ancestors = ancestorsOf(activeId.value);
+  if (!ancestors?.length) return;
+  const next = new Set(expanded.value);
+  for (const node of ancestors) next.add(node.id);
+  expanded.value = next;
+}
+watch(activeId, openActiveBranch, { immediate: true });
+watch(nodes, openActiveBranch);
 
 interface VisibleRow {
   node: SettingsTreeNode;
@@ -313,15 +315,14 @@ interface VisibleRow {
 
 const visibleRows = computed<VisibleRow[]>(() => {
   const rows: VisibleRow[] = [];
-  for (const node of nodes.value) {
-    const isExpanded = expanded.value.has(node.id);
-    rows.push({ node, depth: 0, expanded: isExpanded });
-    if (node.children && isExpanded) {
-      for (const child of node.children) {
-        rows.push({ node: child, depth: 1, expanded: false });
-      }
+  const walk = (list: SettingsTreeNode[], depth: number) => {
+    for (const node of list) {
+      const isExpanded = !!node.children && expanded.value.has(node.id);
+      rows.push({ node, depth, expanded: isExpanded });
+      if (node.children && isExpanded) walk(node.children, depth + 1);
     }
-  }
+  };
+  walk(nodes.value, 0);
   return rows;
 });
 
@@ -339,7 +340,8 @@ function open(node: SettingsTreeNode) {
   if (node.children && !expanded.value.has(node.id)) {
     expanded.value = new Set(expanded.value).add(node.id);
   }
-  void router.push(node.route);
+  if (node.dialog) eventbus.emit("setupFlowDialog", { ...node.dialog });
+  else if (node.route) void router.push(node.route);
 }
 
 function onRowClick(node: SettingsTreeNode) {
@@ -378,9 +380,7 @@ function onKeydown(event: KeyboardEvent) {
       event.preventDefault();
       if (row.node.children && row.expanded) toggle(row.node);
       else if (row.depth > 0) {
-        const parent = nodes.value.find((node) =>
-          node.children?.includes(row.node),
-        );
+        const parent = ancestorsOf(row.node.id)?.at(-1);
         if (parent) focusedId.value = parent.id;
       }
       return;
@@ -471,6 +471,11 @@ watch(
   height: 16px;
   flex: none;
   color: rgba(var(--v-theme-fg), 0.6);
+}
+
+.settings-tree__icon :deep(svg) {
+  width: 14px;
+  height: 14px;
 }
 
 .settings-tree__row--active .settings-tree__icon {

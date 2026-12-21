@@ -1,10 +1,17 @@
 import CommandCenter from "@/components/CommandCenter.vue";
+import { Command } from "@/components/ui/command";
 import { useCommandCenter } from "@/composables/useCommandCenter";
 import type { SearchTarget } from "@/composables/useProgressiveSearch";
-import { MediaType, type Player } from "@/plugins/api/interfaces";
+import {
+  ArtistType,
+  MediaType,
+  type Player,
+  type PlayerSource,
+} from "@/plugins/api/interfaces";
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Ref } from "vue";
+import type { MaybeRefOrGetter, Ref } from "vue";
+import { playerSource } from "../fixtures/playerSource";
 
 const state = vi.hoisted(() => ({
   resultsByType: {} as Record<string, unknown[]>,
@@ -15,13 +22,20 @@ const state = vi.hoisted(() => ({
   providersRef: undefined as Ref<string[]> | undefined,
   providerTargets: { value: [] as SearchTarget[] },
   players: [] as unknown[],
+  liveSources: [] as PlayerSource[],
+  startLiveSourceSpy: vi.fn(),
+  liveSourceMenuSpy: vi.fn(),
+  providers: {} as Record<string, { supported_artist_types: string[] }>,
   prefs: {} as Record<string, unknown>,
   searchSpy: vi.fn(),
+  // called with the media types whenever those would rerun the search
+  rerunSpy: vi.fn(),
   setPreferenceSpy: vi.fn(),
   routerPush: vi.fn(),
+  route: { fullPath: "/" },
   playBtnSpy: vi.fn(),
+  menuBtnSpy: vi.fn(),
   loading: { value: false },
-  activeSearchTerm: undefined as Ref<string> | undefined,
   storeMock: {
     isTouchscreen: false,
     dialogActive: false,
@@ -38,44 +52,60 @@ vi.mock("@/plugins/i18n", () => ({
   $t: (key: string) => key,
 }));
 
-vi.mock("vue-router", () => ({
-  useRouter: () => ({ push: state.routerPush }),
-}));
+vi.mock("@/plugins/router", () => ({ default: { push: vi.fn() } }));
+vi.mock("vue-router", async () => {
+  const { reactive } = await import("vue");
+  state.route = reactive(state.route);
+  return {
+    useRouter: () => ({ push: state.routerPush }),
+    useRoute: () => state.route,
+  };
+});
 
 vi.mock("@/plugins/api", () => {
-  const apiMock = { players: {} };
+  const apiMock = { players: {}, providers: state.providers };
   return { api: apiMock, default: apiMock };
 });
 
 vi.mock("@/helpers/media_item_actions", () => ({
   handlePlayBtnClick: state.playBtnSpy,
+  handleMenuBtnClick: state.menuBtnSpy,
 }));
 
 vi.mock("@/composables/useProgressiveSearch", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/composables/useProgressiveSearch")>();
-  const { computed, ref } = await import("vue");
+  const { computed, ref, watch } = await import("vue");
   const resultsVersion = ref(0);
   state.bumpResults = () => {
     resultsVersion.value += 1;
   };
   const providerTargets = ref<SearchTarget[]>([]);
   state.providerTargets = providerTargets;
-  // the real composable records the term it is searching for; the palette
-  // reads it to tell results apart from the query on screen
-  const activeSearchTerm = ref("");
-  state.activeSearchTerm = activeSearchTerm;
-  state.searchSpy.mockImplementation((term?: string) => {
-    activeSearchTerm.value = term?.trim() ?? "";
-  });
+  // a reactive stand-in so a test can flip the loading state mid-search
+  state.loading = ref(false);
   return {
     ...actual,
-    useProgressiveSearch: (options: { providers?: Ref<string[]> }) => {
+    useProgressiveSearch: (options: {
+      mediaTypes: Ref<MediaType[]>;
+      providers?: Ref<string[]>;
+    }) => {
       state.providersRef = options.providers;
+      // the real composable reruns the search when the media types change
+      watch(
+        () => options.mediaTypes.value.join(","),
+        (mediaTypes) => state.rerunSpy(mediaTypes),
+      );
+      // the real composable records the submitted term here; the palette shows
+      // the fetched results only while the box still holds that same term
+      const activeSearchTerm = ref("");
       return {
-        activeSearchTerm,
         loading: computed(() => state.loading.value),
-        search: state.searchSpy,
+        activeSearchTerm,
+        search: (term?: string) => {
+          activeSearchTerm.value = term?.trim() ?? "";
+          return state.searchSpy(term);
+        },
         providerTargets,
         // the real composable drops the ids of providers that are no target
         selectedProviders: computed(() =>
@@ -93,6 +123,34 @@ vi.mock("@/composables/useProgressiveSearch", async (importOriginal) => {
     },
   };
 });
+
+vi.mock("@/composables/useLiveSources", async () => {
+  const { computed, shallowRef, toValue } = await import("vue");
+  // reactive, so a test can let the list arrive after the palette opened
+  const loaded = shallowRef<PlayerSource[]>([]);
+  Object.defineProperty(state, "liveSources", {
+    get: () => loaded.value,
+    set: (sources: PlayerSource[]) => {
+      loaded.value = sources;
+    },
+  });
+  return {
+    // like the real one, a player to start them on lists its live sources
+    useLiveSources: (playerId: MaybeRefOrGetter<string | undefined>) => ({
+      sources: computed(() => (toValue(playerId) ? state.liveSources : [])),
+    }),
+    liveSourceSubtitle: () => "Sendspin",
+    startLiveSource: state.startLiveSourceSpy,
+    openLiveSourceMenu: state.liveSourceMenuSpy,
+  };
+});
+
+vi.mock("@/helpers/players", () => ({
+  getGroupedWithLabel: (player: Player) =>
+    player.synced_to ? `Grouped with ${player.synced_to}` : undefined,
+  getPlayerDisplayName: (player: Player) => player.name,
+  getSyncedPlayerCount: () => 0,
+}));
 
 vi.mock("@/composables/useOrderedPlayers", async () => {
   const { computed } = await import("vue");
@@ -191,6 +249,10 @@ function makeTrack(id: string, name: string) {
   };
 }
 
+function makeUnplayableTrack(id: string, name: string) {
+  return { ...makeTrack(id, name), is_playable: false };
+}
+
 // the shell picks a sheet or a dialog by layout; the palette under test only
 // hands it the open flag and a slot, so one stub covers both
 const CommandCenterShellStub = {
@@ -205,10 +267,10 @@ const ListboxFilterStub = {
     @input="$emit('update:modelValue', $event.target.value)" />`,
 };
 const CommandItemStub = {
-  props: ["value", "disabled"],
+  props: ["value"],
   emits: ["select"],
-  template: `<button data-testid="palette-item" :disabled="disabled || undefined"
-    @click="$emit('select')"><slot /></button>`,
+  template:
+    '<button role="option" data-testid="palette-item" @click="$emit(\'select\')"><slot /></button>',
 };
 
 // reka renders the sources menu into a portal; these stubs keep it inline and
@@ -247,9 +309,14 @@ function mountPalette(attachTo?: Element) {
   return mount(CommandCenter, {
     attachTo,
     global: {
+      // the touch events plugin is not installed here; an empty definition
+      // keeps the long press binding from warning
+      directives: { hold: {} },
       stubs: {
         CommandCenterShell: CommandCenterShellStub,
-        CommandList: { template: "<div><slot /></div>" },
+        CommandList: {
+          template: '<div data-testid="command-list"><slot /></div>',
+        },
         CommandGroup: {
           props: ["heading"],
           template: "<section><h3>{{ heading }}</h3><slot /></section>",
@@ -274,13 +341,20 @@ function mountPalette(attachTo?: Element) {
   });
 }
 
+/** Submit the current query the way the search button does. */
+async function submitSearch(wrapper: ReturnType<typeof mountPalette>) {
+  // the button is hidden while scoped to pages, where results filter live
+  const button = wrapper.find('button[aria-label="search"]');
+  if (button.exists()) await button.trigger("click");
+  await flushPromises();
+}
+
 async function typeQuery(
   wrapper: ReturnType<typeof mountPalette>,
   text: string,
 ) {
   await wrapper.get('[data-testid="palette-input"]').setValue(text);
-  vi.advanceTimersByTime(2500);
-  await flushPromises();
+  await submitSearch(wrapper);
 }
 
 /** The chip that narrows the palette to the app's own pages. */
@@ -341,13 +415,15 @@ function itemByText(wrapper: ReturnType<typeof mountPalette>, text: string) {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  state.route.fullPath = "/";
   state.resultsByType = {};
   state.providersRef = undefined;
   state.providerTargets.value = [SPOTIFY_TARGET, FILES_TARGET];
   state.players = [];
+  state.liveSources = [];
+  for (const id of Object.keys(state.providers)) delete state.providers[id];
   state.prefs = {};
   state.loading.value = false;
-  if (state.activeSearchTerm) state.activeSearchTerm.value = "";
   state.storeMock.dialogActive = false;
   state.storeMock.activePlayerId = undefined;
   state.storeMock.mobileLayout = false;
@@ -484,7 +560,7 @@ describe("CommandCenter", () => {
     wrapper.unmount();
   });
 
-  it("plays a media result from its play button and shows the provider", async () => {
+  it("plays a media result from its thumbnail and shows the provider", async () => {
     state.resultsByType[MediaType.TRACK] = [
       makeTrack("t1", "Bohemian Rhapsody"),
     ];
@@ -494,8 +570,13 @@ describe("CommandCenter", () => {
 
     await typeQuery(wrapper, "bohemian");
     expect(wrapper.find('[data-testid="provider-icon"]').exists()).toBe(true);
+    // the hover dimming/play overlay only shows on playable rows
+    expect(wrapper.get(".command-center-thumb").classes()).toContain(
+      "is-playable",
+    );
 
-    await wrapper.get("button.command-center-play").trigger("click");
+    // clicking the artwork plays the item, like the regular list rows
+    await wrapper.get(".command-center-thumb").trigger("click");
     // plays directly instead of navigating to the details page
     expect(state.playBtnSpy).toHaveBeenCalledWith(
       state.resultsByType[MediaType.TRACK][0],
@@ -506,6 +587,155 @@ describe("CommandCenter", () => {
     expect(state.setPreferenceSpy).toHaveBeenCalledWith("search.recent", [
       "bohemian",
     ]);
+    expect(wrapper.find('[data-testid="command-center"]').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it("plays from a right-side button on touch instead of the artwork", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("hover: none"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      state.resultsByType[MediaType.TRACK] = [
+        makeTrack("t1", "Bohemian Rhapsody"),
+      ];
+      const wrapper = mountPalette();
+      useCommandCenter().open();
+      await flushPromises();
+      await typeQuery(wrapper, "bohemian");
+
+      // touch: no hover overlay on the art, an explicit play disc on the right
+      expect(wrapper.find("span.command-center-play").exists()).toBe(false);
+      await wrapper.get("button.command-center-play-mobile").trigger("click");
+      expect(state.playBtnSpy).toHaveBeenCalledWith(
+        state.resultsByType[MediaType.TRACK][0],
+        expect.any(Number),
+        expect.any(Number),
+      );
+      expect(state.routerPush).not.toHaveBeenCalled();
+
+      wrapper.unmount();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("navigates instead of playing a non-playable result from its thumbnail", async () => {
+    state.resultsByType[MediaType.TRACK] = [makeUnplayableTrack("t1", "Rock")];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    await typeQuery(wrapper, "rock");
+
+    // no play-over-artwork affordance for a non-playable item, and the
+    // thumbnail keeps no hover dimming/play overlay
+    expect(wrapper.find("span.command-center-play").exists()).toBe(false);
+    expect(wrapper.get(".command-center-thumb").classes()).not.toContain(
+      "is-playable",
+    );
+
+    // clicking its artwork falls through to the row, navigating to the item
+    await wrapper.get(".command-center-thumb").trigger("click");
+    expect(state.playBtnSpy).not.toHaveBeenCalled();
+    expect(state.routerPush).toHaveBeenCalledWith({
+      name: MediaType.TRACK,
+      params: { itemId: "t1", provider: "library" },
+    });
+
+    wrapper.unmount();
+  });
+
+  it("hides the touch play button for a non-playable result", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("hover: none"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      state.resultsByType[MediaType.TRACK] = [
+        makeUnplayableTrack("t1", "Rock"),
+      ];
+      const wrapper = mountPalette();
+      useCommandCenter().open();
+      await flushPromises();
+      await typeQuery(wrapper, "rock");
+
+      expect(wrapper.find("button.command-center-play-mobile").exists()).toBe(
+        false,
+      );
+
+      wrapper.unmount();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it("opens the item menu on right click and keeps the palette up", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    await typeQuery(wrapper, "bohemian");
+
+    await itemByText(wrapper, "Bohemian Rhapsody").trigger("contextmenu");
+
+    expect(state.menuBtnSpy).toHaveBeenCalledWith(
+      state.resultsByType[MediaType.TRACK][0],
+      expect.any(Number),
+      expect.any(Number),
+    );
+    // the menu opens on top of the palette, which stays where it is
+    expect(wrapper.find('[data-testid="command-center"]').exists()).toBe(true);
+    expect(state.setPreferenceSpy).toHaveBeenCalledWith("search.recent", [
+      "bohemian",
+    ]);
+
+    wrapper.unmount();
+  });
+
+  it("opens the item menu from the visible menu button", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    await typeQuery(wrapper, "bohemian");
+
+    await wrapper.get('button[aria-label^="more_options"]').trigger("click");
+
+    expect(state.menuBtnSpy).toHaveBeenCalledWith(
+      state.resultsByType[MediaType.TRACK][0],
+      expect.any(Number),
+      expect.any(Number),
+    );
+    // the row itself is not selected, so the palette stays up
+    expect(state.routerPush).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="command-center"]').exists()).toBe(true);
+
+    wrapper.unmount();
+  });
+
+  it("closes when a menu action navigates away", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="command-center"]').exists()).toBe(true);
+
+    state.route.fullPath = "/artist/123";
+    await flushPromises();
+
     expect(wrapper.find('[data-testid="command-center"]').exists()).toBe(false);
 
     wrapper.unmount();
@@ -571,6 +801,94 @@ describe("CommandCenter", () => {
     wrapper.unmount();
   });
 
+  it.each([
+    [[], []],
+    [[ArtistType.AUTHOR], ["authors"]],
+    [
+      [ArtistType.AUTHOR, ArtistType.NARRATOR],
+      ["authors", "narrators"],
+    ],
+  ])(
+    "offers chips for the supported artist types %j",
+    async (supported, chips) => {
+      state.providers.audiobookshelf = { supported_artist_types: supported };
+      const wrapper = mountPalette();
+      useCommandCenter().open();
+      await flushPromises();
+
+      const chipTexts = wrapper
+        .findAll("button.command-center-chip")
+        .map((chip) => chip.text());
+      expect(
+        chipTexts.filter((text) => ["authors", "narrators"].includes(text)),
+      ).toEqual(chips);
+
+      wrapper.unmount();
+    },
+  );
+
+  it("lists authors and narrators under their own heading and chip", async () => {
+    state.providers.audiobookshelf = {
+      supported_artist_types: [ArtistType.AUTHOR, ArtistType.NARRATOR],
+    };
+    const artist = (itemId: string, name: string, artistType: ArtistType) => ({
+      item_id: itemId,
+      provider: "library",
+      name,
+      media_type: MediaType.ARTIST,
+      uri: `library://artist/${itemId}`,
+      artist_type: artistType,
+    });
+    state.resultsByType[MediaType.ARTIST] = [
+      artist("a1", "Conni", ArtistType.SINGER),
+      ...Array.from({ length: 7 }, (_, i) =>
+        artist(`w${i}`, `Conni Writer ${i}`, ArtistType.AUTHOR),
+      ),
+      artist("r1", "Conni Reader", ArtistType.NARRATOR),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    const section = (heading: string) =>
+      wrapper
+        .findAll("section")
+        .find((candidate) => candidate.find("h3").text() === heading)!;
+    const rows = (heading: string) =>
+      section(heading).findAll('[data-testid="palette-item"]');
+    const chip = (text: string) =>
+      wrapper
+        .findAll("button.command-center-chip")
+        .find((candidate) => candidate.text() === text)!;
+
+    await typeQuery(wrapper, "conni");
+    expect(groupHeadings(wrapper)).toEqual(["artists", "authors", "narrators"]);
+    expect(rows("authors")[0]!.text()).toContain("author");
+
+    // each section reveals its own rows
+    expect(rows("authors")).toHaveLength(5);
+    await section("authors").get("button.command-center-more").trigger("click");
+    expect(rows("authors")).toHaveLength(7);
+    expect(rows("artists")).toHaveLength(1);
+
+    await chip("authors").trigger("click");
+    expect(groupHeadings(wrapper)).toEqual(["authors"]);
+    expect(wrapper.text()).not.toContain("Conni Reader");
+
+    await chip("narrators").trigger("click");
+    expect(groupHeadings(wrapper)).toEqual(["narrators"]);
+    expect(wrapper.text()).not.toContain("Conni Writer");
+
+    // the active chip goes back to all results
+    await chip("narrators").trigger("click");
+    expect(groupHeadings(wrapper)).toEqual(["artists", "authors", "narrators"]);
+
+    await chip("artists").trigger("click");
+    expect(groupHeadings(wrapper)).toEqual(["artists"]);
+
+    wrapper.unmount();
+  });
+
   it("collapses duplicate provider results by name and artist", async () => {
     state.resultsByType[MediaType.TRACK] = [
       makeTrack("t1", "Bohemian Rhapsody"),
@@ -589,43 +907,143 @@ describe("CommandCenter", () => {
     wrapper.unmount();
   });
 
-  it("spins while searching and keeps the results up on the next keystroke", async () => {
+  it("keeps equally named results from different providers", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      { ...makeTrack("t1", "Bohemian Rhapsody"), provider: "apple_music" },
+      { ...makeTrack("t2", "Bohemian Rhapsody"), provider: "apple_music" },
+      { ...makeTrack("t3", "Bohemian Rhapsody"), provider: "ytmusic" },
+    ];
     const wrapper = mountPalette();
     useCommandCenter().open();
     await flushPromises();
 
-    // keystroke landed but the debounced search hasn't fired yet and no
-    // results are in: spinner only
-    await wrapper.get('[data-testid="palette-input"]').setValue("bo");
+    await typeQuery(wrapper, "bohemian");
+    const items = wrapper
+      .findAll('[data-testid="palette-item"]')
+      .filter((item) => item.text().includes("Bohemian Rhapsody"));
+    expect(items).toHaveLength(2);
+
+    wrapper.unmount();
+  });
+
+  it("keeps equally named artists apart", async () => {
+    const genesis = (itemId: string, provider: string) => ({
+      item_id: itemId,
+      provider,
+      name: "Genesis",
+      media_type: MediaType.ARTIST,
+      uri: `${provider}://artist/${itemId}`,
+    });
+    state.resultsByType[MediaType.ARTIST] = [
+      genesis("a1", "library"),
+      genesis("a2", "spotify"),
+      genesis("a3", "spotify"),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    await typeQuery(wrapper, "genesis");
+    const items = wrapper
+      .findAll('[data-testid="palette-item"]')
+      .filter((item) => item.text().includes("Genesis"));
+    expect(items).toHaveLength(3);
+
+    wrapper.unmount();
+  });
+
+  it("keeps and labels versions of the same title apart", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      { ...makeTrack("t1", "Waterloo"), provider: "spotify" },
+      {
+        ...makeTrack("t2", "Waterloo"),
+        provider: "spotify",
+        version: "Deluxe Edition",
+      },
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    await typeQuery(wrapper, "waterloo");
+    const items = wrapper
+      .findAll('[data-testid="palette-item"]')
+      .filter((item) => item.text().includes("Waterloo"));
+    expect(items).toHaveLength(2);
+    expect(items[1].text()).toContain("Waterloo (Deluxe Edition)");
+
+    wrapper.unmount();
+  });
+
+  it("shows a spinner while a submitted search is loading", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    // a search is out and no results are in yet: spinner only
+    state.loading.value = true;
+    await typeQuery(wrapper, "bohemian");
     expect(wrapper.find('[data-testid="palette-spinner"]').exists()).toBe(true);
 
-    // results land; the next keystroke keeps them visible, with the spinner
-    // beside the field saying a search for the new text is on its way
+    // results land and the search settles: the spinner gives way to the rows
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
+    state.loading.value = false;
+    state.bumpResults();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="palette-spinner"]').exists()).toBe(
+      false,
+    );
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
+
+    wrapper.unmount();
+  });
+
+  it("shows one spinner at a time while results stream in", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    const spinners = () => wrapper.findAll('[data-testid="palette-spinner"]');
+
+    // nothing in yet: only the results area spins
+    state.loading.value = true;
+    await typeQuery(wrapper, "bohemian");
+    expect(spinners()).toHaveLength(1);
+
+    // the first results land while other sources still search
     state.resultsByType[MediaType.TRACK] = [
       makeTrack("t1", "Bohemian Rhapsody"),
     ];
     state.bumpResults();
-    vi.advanceTimersByTime(2500);
     await flushPromises();
-    expect(wrapper.find('[data-testid="palette-spinner"]').exists()).toBe(
-      false,
-    );
-
-    await wrapper.get('[data-testid="palette-input"]').setValue("boh");
-    expect(wrapper.find('[data-testid="palette-spinner"]').exists()).toBe(true);
+    expect(spinners()).toHaveLength(1);
     expect(wrapper.text()).toContain("Bohemian Rhapsody");
 
-    vi.advanceTimersByTime(2500);
+    wrapper.unmount();
+  });
+
+  it("shows the submit prompt, not a stale spinner, over a pending search", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
     await flushPromises();
-    expect(state.searchSpy).toHaveBeenLastCalledWith("boh");
+
+    // submit one term and leave its search pending
+    state.loading.value = true;
+    await typeQuery(wrapper, "aaa");
+    expect(wrapper.find('[data-testid="palette-spinner"]').exists()).toBe(true);
+
+    // typing a new term over it drops the old spinner and asks to submit again
+    await wrapper.get('[data-testid="palette-input"]').setValue("bbb");
     expect(wrapper.find('[data-testid="palette-spinner"]').exists()).toBe(
       false,
     );
+    expect(wrapper.text()).toContain("command_center_press_enter");
 
     wrapper.unmount();
   });
 
-  it("marks results fetched for an older query as stale and refuses to act on them", async () => {
+  it("searches only when submitted, not while typing", async () => {
     state.resultsByType[MediaType.TRACK] = [
       makeTrack("t1", "Bohemian Rhapsody"),
     ];
@@ -633,68 +1051,221 @@ describe("CommandCenter", () => {
     useCommandCenter().open();
     await flushPromises();
 
-    await typeQuery(wrapper, "bohem");
-    const row = itemByText(wrapper, "Bohemian Rhapsody");
-    expect(row.attributes("disabled")).toBeUndefined();
-
-    // the query moved on; the rows on screen still belong to "bohem"
-    await wrapper.get('[data-testid="palette-input"]').setValue("bohemian r");
-    expect(
-      itemByText(wrapper, "Bohemian Rhapsody").attributes("disabled"),
-    ).toBeDefined();
-
-    await itemByText(wrapper, "Bohemian Rhapsody").trigger("click");
-    expect(state.routerPush).not.toHaveBeenCalled();
-
-    wrapper.unmount();
-  });
-
-  it("runs the pending search on enter instead of opening the previous query's top hit", async () => {
-    state.resultsByType[MediaType.TRACK] = [
-      makeTrack("t1", "Bohemian Rhapsody"),
-    ];
-    const wrapper = mountPalette();
-    useCommandCenter().open();
-    await flushPromises();
-
-    await typeQuery(wrapper, "bohem");
-    expect(state.searchSpy).toHaveBeenLastCalledWith("bohem");
-
-    const input = wrapper.get('[data-testid="palette-input"]');
-    await input.setValue("bohemian rhapsody");
-    await input.trigger("keydown", { key: "Enter" });
-    await flushPromises();
-
-    // the 2.5s debounce is deliberate, but enter does not wait it out
-    expect(state.searchSpy).toHaveBeenLastCalledWith("bohemian rhapsody");
-    expect(state.routerPush).not.toHaveBeenCalled();
-
-    wrapper.unmount();
-  });
-
-  it("runs the pending search when the field loses focus", async () => {
-    const wrapper = mountPalette();
-    useCommandCenter().open();
-    await flushPromises();
-
-    const input = wrapper.get('[data-testid="palette-input"]');
-    await input.setValue("bohemian");
+    // typing alone leaves the results hidden behind a prompt to submit
+    await wrapper.get('[data-testid="palette-input"]').setValue("bohemian");
     expect(state.searchSpy).not.toHaveBeenCalledWith("bohemian");
+    expect(wrapper.text()).not.toContain("Bohemian Rhapsody");
+    expect(wrapper.text()).toContain("command_center_press_enter");
 
-    await input.trigger("blur");
+    await wrapper.get('button[aria-label="search"]').trigger("click");
     await flushPromises();
-    expect(state.searchSpy).toHaveBeenLastCalledWith("bohemian");
+    expect(state.searchSpy).toHaveBeenCalledWith("bohemian");
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
 
     wrapper.unmount();
   });
 
-  it("searches a handed-over term without waiting out the debounce", async () => {
+  it("drops the submitted search once the query no longer matches it", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
     const wrapper = mountPalette();
-    useCommandCenter().open({ query: "bohemian" });
+    useCommandCenter().open();
+    await flushPromises();
+    await typeQuery(wrapper, "bohemian");
+    const input = wrapper.get('[data-testid="palette-input"]');
+
+    // case and surrounding whitespace do not make it another term
+    await input.setValue(" Bohemian ");
+    expect(state.searchSpy).not.toHaveBeenCalledWith("");
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
+
+    await input.setValue("bohemian r");
+    expect(state.searchSpy).toHaveBeenLastCalledWith("");
+    expect(wrapper.text()).not.toContain("Bohemian Rhapsody");
+
+    // typing the term again asks to submit it again
+    await input.setValue("bohemian");
+    expect(wrapper.text()).not.toContain("Bohemian Rhapsody");
+    expect(wrapper.text()).toContain("command_center_press_enter");
+    await submitSearch(wrapper);
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
+
+    wrapper.unmount();
+  });
+
+  it("drops the submitted search when the query is cleared", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
     await flushPromises();
 
-    // nothing was typed, so there is no typist to wait for
-    expect(state.searchSpy).toHaveBeenLastCalledWith("bohemian");
+    await typeQuery(wrapper, "bohemian");
+    await wrapper.get("button.command-center-clear").trigger("click");
+    expect(state.searchSpy).toHaveBeenLastCalledWith("");
+
+    wrapper.unmount();
+  });
+
+  it("runs the search on the return key while the results are stale", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    await wrapper.get('[data-testid="palette-input"]').setValue("bohemian");
+    const input = wrapper.get('[data-testid="palette-input"]')
+      .element as HTMLInputElement;
+    const reachedInput: string[] = [];
+    input.addEventListener("keydown", (event) => reachedInput.push(event.key));
+
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flushPromises();
+
+    expect(state.searchSpy).toHaveBeenCalledWith("bohemian");
+    // the enter runs the search instead of opening a stale highlighted row
+    expect(reachedInput).not.toContain("Enter");
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
+
+    wrapper.unmount();
+  });
+
+  it("labels the return key as search or open by state", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    // empty box: the return key opens the highlighted entry
+    expect(wrapper.text()).toContain("command_center_open");
+    expect(wrapper.text()).not.toContain("command_center_search");
+
+    // typed but not submitted: the return key runs the search
+    await wrapper.get('[data-testid="palette-input"]').setValue("bohemian");
+    expect(wrapper.text()).toContain("command_center_search");
+
+    // submitted: back to opening the top hit
+    await submitSearch(wrapper);
+    expect(wrapper.text()).not.toContain("command_center_search");
+    expect(wrapper.text()).toContain("command_center_open");
+
+    wrapper.unmount();
+  });
+
+  it("does not hijack enter from the search button", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    await wrapper.get('[data-testid="palette-input"]').setValue("bohemian");
+
+    // enter on the search button itself must reach it, not be swallowed by the
+    // input's own submit handler on the surrounding row
+    const button = wrapper.get('button[aria-label="search"]').element;
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(state.searchSpy).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  it("opens the highlighted page on enter in the pages scope", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    // pages scope has no search button and no media search, so the return key
+    // opens the highlighted page
+    await pagesChip(wrapper).trigger("click");
+    await wrapper.get('[data-testid="palette-input"]').setValue("settings");
+
+    // reka marks the arrow-highlighted row; stand that in on the rendered item
+    wrapper
+      .get('[data-testid="palette-item"]')
+      .element.setAttribute("data-highlighted", "");
+
+    const input = wrapper.get('[data-testid="palette-input"]')
+      .element as HTMLInputElement;
+    const reachedInput: string[] = [];
+    input.addEventListener("keydown", (event) => reachedInput.push(event.key));
+
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flushPromises();
+
+    // the enter reaches reka to open the row rather than starting a search
+    expect(reachedInput).toContain("Enter");
+    expect(state.searchSpy).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  it("searches on enter even when reka auto-highlights a matching page", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    // default scope: a query that matches a nav page shows it, and reka
+    // auto-highlights the first row on every keystroke — which must NOT be
+    // treated as a deliberate pick that hijacks enter away from searching
+    await wrapper.get('[data-testid="palette-input"]').setValue("discover");
+    wrapper
+      .get('[data-testid="palette-item"]')
+      .element.setAttribute("data-highlighted", "");
+
+    const input = wrapper.get('[data-testid="palette-input"]')
+      .element as HTMLInputElement;
+    const reachedInput: string[] = [];
+    input.addEventListener("keydown", (event) => reachedInput.push(event.key));
+
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flushPromises();
+
+    // it runs the search instead of navigating to the auto-highlighted page
+    expect(state.searchSpy).toHaveBeenCalledWith("discover");
+    expect(reachedInput).not.toContain("Enter");
+    expect(state.routerPush).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  it("leaves enter to reka when the query is too short to search", async () => {
+    state.prefs["search.recent"] = ["queen"];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    // empty query: recent searches show and reka highlights the first row; enter
+    // must open it, not be swallowed into a no-op search
+    wrapper
+      .get('[data-testid="palette-item"]')
+      .element.setAttribute("data-highlighted", "");
+
+    const input = wrapper.get('[data-testid="palette-input"]')
+      .element as HTMLInputElement;
+    const reachedInput: string[] = [];
+    input.addEventListener("keydown", (event) => reachedInput.push(event.key));
+
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flushPromises();
+
+    expect(reachedInput).toContain("Enter");
+    expect(state.searchSpy).not.toHaveBeenCalled();
 
     wrapper.unmount();
   });
@@ -738,7 +1309,6 @@ describe("CommandCenter", () => {
       wrapper.get('[data-testid="palette-input"]').attributes("value"),
     ).toBe("bohemian");
 
-    vi.advanceTimersByTime(2500);
     await flushPromises();
     expect(state.searchSpy).toHaveBeenLastCalledWith("bohemian");
     expect(wrapper.text()).toContain("Bohemian Rhapsody");
@@ -746,18 +1316,52 @@ describe("CommandCenter", () => {
     wrapper.unmount();
   });
 
-  it("clears the handed-over term when it is reopened bare", async () => {
+  it("restores the previous search when it is reopened bare", async () => {
+    state.resultsByType[MediaType.TRACK] = [
+      makeTrack("t1", "Bohemian Rhapsody"),
+    ];
     const wrapper = mountPalette();
     useCommandCenter().open({ query: "bohemian" });
     await flushPromises();
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
+
     useCommandCenter().close();
     await flushPromises();
 
+    // a bare reopen keeps the last term and its results instead of clearing
     useCommandCenter().open();
     await flushPromises();
     expect(
       wrapper.get('[data-testid="palette-input"]').attributes("value"),
-    ).toBe("");
+    ).toBe("bohemian");
+    expect(wrapper.text()).toContain("Bohemian Rhapsody");
+
+    wrapper.unmount();
+  });
+
+  it("restores the results scroll offset on reopen and resets it on a new search", async () => {
+    state.resultsByType[MediaType.TRACK] = Array.from({ length: 20 }, (_, i) =>
+      makeTrack(`t${i}`, `Track ${i}`),
+    );
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    await typeQuery(wrapper, "track");
+
+    const list = () =>
+      wrapper.get('[data-testid="command-list"]').element as HTMLElement;
+    // scroll the results, then close and reopen
+    list().scrollTop = 120;
+    await wrapper.get('[data-testid="command-list"]').trigger("scroll");
+    useCommandCenter().close();
+    await flushPromises();
+    useCommandCenter().open();
+    await flushPromises();
+    expect(list().scrollTop).toBe(120);
+
+    // a new search lands back at the top
+    await typeQuery(wrapper, "queen");
+    expect(list().scrollTop).toBe(0);
 
     wrapper.unmount();
   });
@@ -818,6 +1422,71 @@ describe("CommandCenter", () => {
     // pages are matched against the menu, so nothing goes out over the wire
     expect(state.searchSpy).not.toHaveBeenCalledWith("settings");
     expect(wrapper.text()).toContain("settings.settings");
+
+    wrapper.unmount();
+  });
+
+  it("lists no recent searches while scoped to pages", async () => {
+    state.prefs["search.recent"] = ["discotheque", "queen"];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    expect(groupHeadings(wrapper)).toEqual(["recent_searches", "pages"]);
+
+    await pagesChip(wrapper).trigger("click");
+    expect(groupHeadings(wrapper)).toEqual(["pages"]);
+
+    // a single letter that a recent search holds too
+    await wrapper.get('[data-testid="palette-input"]').setValue("d");
+    expect(groupHeadings(wrapper)).toEqual(["pages"]);
+
+    await pagesChip(wrapper).trigger("click");
+    expect(groupHeadings(wrapper)).toEqual(["recent_searches", "pages"]);
+
+    wrapper.unmount();
+  });
+
+  it("reruns the search when the pages scope is left, not when it is chosen", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    const artistChip = wrapper
+      .findAll("button.command-center-chip")
+      .find((chip) => chip.text() === "artists")!;
+    await artistChip.trigger("click");
+    await typeQuery(wrapper, "queen");
+    state.rerunSpy.mockClear();
+
+    // the results of the searched type are still there to go back to
+    await pagesChip(wrapper).trigger("click");
+    await artistChip.trigger("click");
+    expect(state.rerunSpy).not.toHaveBeenCalled();
+
+    // going back to all types takes a search, which waits until then
+    await pagesChip(wrapper).trigger("click");
+    expect(state.rerunSpy).not.toHaveBeenCalled();
+    await pagesChip(wrapper).trigger("click");
+    expect(state.rerunSpy.mock.calls).toEqual([[""]]);
+
+    wrapper.unmount();
+  });
+
+  it("shows no search spinner while scoped to pages", async () => {
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+    const spinners = () => wrapper.findAll('[data-testid="palette-spinner"]');
+
+    state.loading.value = true;
+    await typeQuery(wrapper, "disco");
+    expect(spinners()).toHaveLength(1);
+
+    await pagesChip(wrapper).trigger("click");
+    expect(spinners()).toHaveLength(0);
+
+    // the search is still out, so it spins again for the results
+    await pagesChip(wrapper).trigger("click");
+    expect(spinners()).toHaveLength(1);
 
     wrapper.unmount();
   });
@@ -1050,6 +1719,93 @@ describe("CommandCenter", () => {
     wrapper.unmount();
   });
 
+  it("marks a player that is grouped with another one", async () => {
+    state.players = [
+      makePlayer("p1", "Kitchen"),
+      { ...makePlayer("p2", "Kitchen shelf"), synced_to: "p1" },
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    await typeQuery(wrapper, "kitch");
+    const rows = wrapper
+      .findAll('[data-testid="palette-item"]')
+      .map((row) => row.text());
+    expect(rows).toEqual(["Kitchen", "Kitchen shelfGrouped with p1"]);
+
+    wrapper.unmount();
+  });
+
+  it("plays a live source found by name on the selected player", async () => {
+    state.storeMock.activePlayerId = "p1";
+    state.liveSources = [
+      playerSource({ id: "phono", name: "Record player" }),
+      playerSource({ id: "tv", name: "TV" }),
+    ];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    // matched while typing, so there is no prompt to run the search
+    await wrapper.get('[data-testid="palette-input"]').setValue("record");
+    expect(wrapper.text()).toContain("live_sources");
+    expect(wrapper.text()).toContain("Sendspin");
+    expect(wrapper.text()).not.toContain("TV");
+    expect(wrapper.text()).not.toContain("command_center_press_enter");
+
+    await itemByText(wrapper, "Record player").trigger("click");
+    expect(state.startLiveSourceSpy).toHaveBeenCalledWith(
+      "p1",
+      state.liveSources[0],
+    );
+    expect(state.setPreferenceSpy).toHaveBeenCalledWith("search.recent", [
+      "record",
+    ]);
+    expect(wrapper.find('[data-testid="command-center"]').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it("opens the menu of a live source from its menu button", async () => {
+    state.storeMock.activePlayerId = "p1";
+    state.liveSources = [playerSource({ id: "phono", name: "Record player" })];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    await wrapper.get('[data-testid="palette-input"]').setValue("record");
+    await wrapper
+      .get('button[aria-label="more_options: Record player"]')
+      .trigger("click");
+    expect(state.liveSourceMenuSpy).toHaveBeenCalledWith(
+      state.liveSources[0],
+      "p1",
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(state.startLiveSourceSpy).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  it.each([
+    ["without a player", undefined, false],
+    ["in the pages scope", "p1", true],
+  ])("leaves live sources out %s", async (_, playerId, pagesOnly) => {
+    state.storeMock.activePlayerId = playerId;
+    state.liveSources = [playerSource({ id: "phono", name: "Record player" })];
+    const wrapper = mountPalette();
+    useCommandCenter().open();
+    await flushPromises();
+
+    if (pagesOnly) await pagesChip(wrapper).trigger("click");
+    await wrapper.get('[data-testid="palette-input"]').setValue("record");
+    expect(wrapper.text()).not.toContain("Record player");
+
+    wrapper.unmount();
+  });
+
   it("puts the on-screen keyboard away on enter instead of picking a result", async () => {
     state.storeMock.isTouchscreen = true;
     state.storeMock.mobileLayout = true;
@@ -1097,8 +1853,8 @@ describe("CommandCenter", () => {
 
     await typeQuery(wrapper, "bohemian");
     expect(wrapper.text()).toContain("Bohemian Rhapsody");
-    // no synthetic ArrowDown: there is no enter contract to prepare for
-    expect(seen).not.toContain("ArrowDown");
+    // no synthetic Home: there is no enter contract to prepare for
+    expect(seen).not.toContain("Home");
 
     wrapper.unmount();
   });
@@ -1150,7 +1906,7 @@ describe("CommandCenter", () => {
     input.addEventListener("keydown", (event) => seen.push(event.key));
 
     await typeQuery(wrapper, "bohemian");
-    expect(seen).toContain("ArrowDown");
+    expect(seen).toContain("Home");
 
     const blurSpy = vi.spyOn(input, "blur");
     input.dispatchEvent(
@@ -1176,8 +1932,8 @@ describe("CommandCenter", () => {
     input.addEventListener("keydown", (event) => seen.push(event.key));
 
     await typeQuery(wrapper, "bohemian");
-    // the synthetic ArrowDown that highlights the top hit for enter to open
-    expect(seen).toContain("ArrowDown");
+    // the synthetic Home that highlights the top hit for enter to open
+    expect(seen).toContain("Home");
 
     const blurSpy = vi.spyOn(input, "blur");
     input.dispatchEvent(
@@ -1189,7 +1945,62 @@ describe("CommandCenter", () => {
     wrapper.unmount();
   });
 
-  it("clears the query when the palette closes", async () => {
+  it("lets enter play a live source that loads after a reopen", async () => {
+    state.storeMock.activePlayerId = "p1";
+    // the real listbox, so the highlight and enter run as in the app
+    const wrapper = mount(CommandCenter, {
+      attachTo: document.body,
+      global: {
+        directives: { hold: {} },
+        stubs: {
+          CommandCenterShell: {
+            components: { Command },
+            props: ["open"],
+            template: '<Command v-if="open"><slot /></Command>',
+          },
+          MediaItemThumb: IconStub,
+          PlayerIcon: IconStub,
+          ProviderIcon: IconStub,
+          Spinner: IconStub,
+        },
+      },
+    });
+    // vue ignores a handler attached in the same instant as the event, and the
+    // clock is frozen here
+    const settleClock = () => vi.advanceTimersByTime(1);
+    const pressEnter = async () => {
+      wrapper
+        .get('[data-slot="command-input"]')
+        .element.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+        );
+      await flushPromises();
+    };
+    useCommandCenter().open();
+    await flushPromises();
+    await wrapper.get('[data-slot="command-input"]').setValue("record");
+    await pressEnter();
+
+    useCommandCenter().close();
+    await flushPromises();
+    useCommandCenter().open();
+    await flushPromises();
+    settleClock();
+    // the list loads only once the palette is open again
+    state.liveSources = [playerSource({ id: "phono", name: "Record player" })];
+    await flushPromises();
+    settleClock();
+
+    await pressEnter();
+    expect(state.startLiveSourceSpy).toHaveBeenCalledWith(
+      "p1",
+      state.liveSources[0],
+    );
+
+    wrapper.unmount();
+  });
+
+  it("keeps the search when the palette closes", async () => {
     const wrapper = mountPalette();
     useCommandCenter().open();
     await flushPromises();
@@ -1198,7 +2009,8 @@ describe("CommandCenter", () => {
     useCommandCenter().close();
     await flushPromises();
 
-    expect(state.searchSpy).toHaveBeenLastCalledWith("");
+    // the search is not reset on close, so it is there on the next open
+    expect(state.searchSpy).not.toHaveBeenCalledWith("");
     expect(state.storeMock.dialogActive).toBe(false);
 
     wrapper.unmount();

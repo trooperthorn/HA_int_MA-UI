@@ -8,7 +8,7 @@ import {
   RepeatMode,
 } from "@/plugins/api/interfaces";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
-import { Repeat, Repeat1, RepeatOff } from "@lucide/vue";
+import RepeatIcon from "@/layouts/default/PlayerOSD/PlayerControlBtn/RepeatIcon.vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, reactive } from "vue";
 import { playerQueue } from "../fixtures/playerQueue";
@@ -24,13 +24,6 @@ vi.mock("@/plugins/api", () => {
 vi.mock("@/plugins/i18n", () => ({ $t: (key: string) => key }));
 
 const playerCommandRepeat = vi.mocked(api.playerCommandRepeat);
-
-// Vuetify is not installed in the test app, and Icon.vue renders its icon
-// inside a v-badge it never imports itself.
-const stubs = {
-  VIcon: { template: "<i><slot /></i>" },
-  VBadge: { template: "<div><slot /></div>" },
-};
 
 function player(overrides: Partial<Player> = {}): Player {
   return {
@@ -66,15 +59,14 @@ function mountButton(
 ) {
   return mount(RepeatBtn, {
     props: { player: undefined, playerQueue: undefined, ...props },
-    global: { stubs },
   });
 }
 
 const button = (wrapper: ReturnType<typeof mountButton>) =>
-  wrapper.get(".icon-container");
+  wrapper.get("button");
 
 const isDisabled = (wrapper: ReturnType<typeof mountButton>) =>
-  button(wrapper).classes().includes("icon-container--disabled");
+  button(wrapper).attributes("disabled") !== undefined;
 
 enableAutoUnmount(afterEach);
 
@@ -115,7 +107,9 @@ describe("RepeatBtn", () => {
       expect(isDisabled(wrapper)).toBe(true);
       // nothing is playing, so the button reads off rather than showing the
       // repeat-one icon it falls through to when no mode is set at all
-      expect(wrapper.findComponent(RepeatOff).exists()).toBe(true);
+      expect(wrapper.findComponent(RepeatIcon).props("mode")).toBe(
+        RepeatMode.OFF,
+      );
     });
 
     it("is disabled on an inactive queue", () => {
@@ -168,7 +162,9 @@ describe("RepeatBtn", () => {
         player: playerOnSource({ repeat_mode: RepeatMode.ALL }),
       });
 
-      expect(wrapper.findComponent(Repeat).exists()).toBe(true);
+      expect(wrapper.findComponent(RepeatIcon).props("mode")).toBe(
+        RepeatMode.ALL,
+      );
 
       await button(wrapper).trigger("click");
 
@@ -186,7 +182,9 @@ describe("RepeatBtn", () => {
       const live = reactive(playerOnSource({ repeat_mode: RepeatMode.OFF }));
       const wrapper = mountButton({ player: live });
 
-      expect(wrapper.findComponent(RepeatOff).exists()).toBe(true);
+      expect(wrapper.findComponent(RepeatIcon).props("mode")).toBe(
+        RepeatMode.OFF,
+      );
 
       live.source_list = [
         playerSource({
@@ -198,7 +196,9 @@ describe("RepeatBtn", () => {
       ];
       await nextTick();
 
-      expect(wrapper.findComponent(Repeat).exists()).toBe(true);
+      expect(wrapper.findComponent(RepeatIcon).props("mode")).toBe(
+        RepeatMode.ALL,
+      );
     });
 
     it("renders repeat-one when the source reports it", () => {
@@ -206,7 +206,9 @@ describe("RepeatBtn", () => {
         player: playerOnSource({ repeat_mode: RepeatMode.ONE }),
       });
 
-      expect(wrapper.findComponent(Repeat1).exists()).toBe(true);
+      expect(wrapper.findComponent(RepeatIcon).props("mode")).toBe(
+        RepeatMode.ONE,
+      );
     });
 
     // the source has not reported its ordering yet, so the control reads as off
@@ -215,7 +217,9 @@ describe("RepeatBtn", () => {
       const wrapper = mountButton({ player: playerOnSource() });
 
       expect(isDisabled(wrapper)).toBe(false);
-      expect(wrapper.findComponent(RepeatOff).exists()).toBe(true);
+      expect(wrapper.findComponent(RepeatIcon).props("mode")).toBe(
+        RepeatMode.OFF,
+      );
     });
 
     it("is disabled for a source that cannot repeat", async () => {

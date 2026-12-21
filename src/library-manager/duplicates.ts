@@ -10,6 +10,8 @@ import {
   type ProviderMapping,
   type Track,
   type TrashEntry,
+  SortDirection,
+  SortField,
 } from "@/plugins/api/interfaces";
 import { collectSyncIssues, type SyncIssue } from "./syncIssues";
 
@@ -326,7 +328,8 @@ export async function scanLibrary(
       undefined,
       PAGE_SIZE,
       offset,
-      "sort_name",
+      SortField.SORT_NAME,
+      SortDirection.ASC,
     );
     tracks.push(...page);
     onProgress?.(tracks.length);

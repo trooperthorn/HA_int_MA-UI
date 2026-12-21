@@ -53,7 +53,7 @@
             class="group-popout-row"
           >
             <div class="group-popout-label">
-              {{ truncateString(child.name, 20) }}
+              {{ truncateString(getPlayerDisplayName(child), 20) }}
             </div>
             <PlayerVolume
               :player="child"
@@ -188,6 +188,7 @@
 import { Slider } from "@/components/ui/slider";
 import { useUserPreferences } from "@/composables/userPreferences";
 import { deviceInset } from "@/helpers/device";
+import { getPlayerDisplayName } from "@/helpers/players";
 import { getVolumeIconComponent, truncateString } from "@/helpers/utils";
 import { cn } from "@/lib/utils";
 import { api } from "@/plugins/api";
@@ -220,7 +221,6 @@ export interface Props {
   width?: string;
   step?: number;
   allowWheel?: boolean;
-  color?: string;
   class?: string;
 }
 
@@ -235,7 +235,6 @@ const props = withDefaults(defineProps<Props>(), {
   width: "100%",
   step: 2,
   allowWheel: false,
-  color: "secondary",
   class: "",
 });
 
@@ -342,7 +341,12 @@ const childPlayers = computed(() => {
       items.push(child);
     }
   }
-  items.sort((a, b) => (a.name.toUpperCase() > b.name.toUpperCase() ? 1 : -1));
+  items.sort((a, b) =>
+    getPlayerDisplayName(a).toUpperCase() >
+    getPlayerDisplayName(b).toUpperCase()
+      ? 1
+      : -1,
+  );
   return items;
 });
 
@@ -1148,8 +1152,8 @@ const onMouseDown = (event: MouseEvent) => {
 };
 
 const onWheel = (event: WheelEvent) => {
-  // Only claim the wheel when it changes volume, so sliders inside a scrollable
-  // container (the group popout) still scroll it
+  // Only claim the wheel when it changes volume; off the sliders it still
+  // scrolls a scrollable container such as the group popout
   if (!props.allowWheel || isSliderDisabled.value) return;
   event.preventDefault();
 

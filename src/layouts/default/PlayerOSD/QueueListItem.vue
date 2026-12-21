@@ -61,7 +61,10 @@
     <!-- title + subtitle -->
     <div class="qitem__body">
       <MarqueeText :sync="marqueeSync" :disabled="!marqueeActive">
-        <span class="qitem__title">{{ title }}</span>
+        <span class="qitem__title">
+          {{ title }}
+          <span v-if="version" class="opacity-70">({{ version }})</span>
+        </span>
       </MarqueeText>
       <div v-if="artistName" class="qitem__subtitle">
         <MarqueeText
@@ -88,18 +91,15 @@
         "
       />
       <!-- buffered indicator: already loaded into the stream to play next -->
-      <TooltipProvider v-if="state === 'buffered'" :delay-duration="200">
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <span class="qitem__info" @click.stop>
-              <InfoIcon class="size-3.5" />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="top" class="z-[10001] max-w-[240px]">
-            {{ $t("queue_buffered_explanation") }}
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
+      <TooltipIcon
+        v-if="state === 'buffered'"
+        :label="$t('queue_buffered_explanation')"
+        class="mr-[3px]"
+        @click.stop
+        @keydown.enter.stop
+      >
+        <InfoIcon class="size-3.5" aria-hidden="true" />
+      </TooltipIcon>
       <TriangleAlertIcon
         v-if="!item.available"
         class="size-4 shrink-0 text-destructive"
@@ -150,13 +150,8 @@ import MediaItemThumb from "@/components/MediaItemThumb.vue";
 import MiniEqualizer from "@/components/MiniEqualizer.vue";
 import NowPlayingBadge from "@/components/NowPlayingBadge.vue";
 import PartyPlayerBadge from "@/components/party/PartyPlayerBadge.vue";
+import TooltipIcon from "@/components/TooltipIcon.vue";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useHoldToOpenMenu } from "@/composables/useHoldToOpenMenu";
 import { useActiveTrackWaveform } from "@/composables/useActiveTrackWaveform";
 import { MarqueeTextSync } from "@/helpers/marquee_text_sync";
@@ -226,6 +221,8 @@ const showEqualizer = computed(
 
 const title = computed(() => props.item.media_item?.name || props.item.name);
 
+const version = computed(() => props.item.media_item?.version);
+
 const artistName = computed(() => {
   const mediaItem = props.item.media_item;
   if (mediaItem && "artists" in mediaItem && mediaItem.artists.length) {
@@ -272,20 +269,36 @@ const isMobile = computed(() => store.mobileLayout);
 }
 
 .qitem--playing {
-  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--text-color, currentColor) 10%,
+    transparent
+  );
 }
 
 .qitem--playing:hover {
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--text-color, currentColor) 14%,
+    transparent
+  );
 }
 
 /* Buffered: locked into the stream to play next — faint tint reads as cued. */
 .qitem--buffered {
-  background: color-mix(in srgb, var(--primary) 5%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--text-color, currentColor) 5%,
+    transparent
+  );
 }
 
 .qitem--buffered:hover {
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--text-color, currentColor) 10%,
+    transparent
+  );
 }
 
 .qitem--unavailable {
@@ -307,7 +320,9 @@ const isMobile = computed(() => store.mobileLayout);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  /* blurs the artwork underneath so the equalizer reads clearly */
+  backdrop-filter: blur(3px);
+  background: rgba(0, 0, 0, 0.35);
 }
 
 .qitem__play {
@@ -345,7 +360,6 @@ const isMobile = computed(() => store.mobileLayout);
 }
 
 .qitem--playing .qitem__title {
-  color: var(--primary);
   font-weight: 600;
 }
 
@@ -388,19 +402,6 @@ const isMobile = computed(() => store.mobileLayout);
   width: calc(4rem + 4px);
 }
 
-.qitem__info {
-  display: inline-flex;
-  align-items: center;
-  margin-right: 8px;
-  color: var(--text-color, currentColor);
-  cursor: help;
-  opacity: 0.5;
-}
-
-.qitem__info:hover {
-  opacity: 0.85;
-}
-
 /* Mobile layout drops the duration; the grip + menu stay visible. */
 .qitem--mobile .qitem__duration {
   display: none;
@@ -435,9 +436,10 @@ const isMobile = computed(() => store.mobileLayout);
   cursor: default;
 }
 
-/* Source row hides in place; the ghost stands in while dragging. */
+/* Source row hides in place; the ghost stands in while dragging. Visibility,
+   not opacity, so the row is back at once on drop and does not fade in. */
 .qitem--dragging {
-  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 

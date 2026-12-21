@@ -14,7 +14,10 @@
         alt="Music Assistant"
         class="h-6 w-auto justify-self-center opacity-85"
       />
-      <div class="justify-self-end">
+      <div class="flex items-center gap-1 justify-self-end">
+        <!-- Pages can add their own top-bar actions here, such as the quiz's
+             headphones toggle. -->
+        <div id="guest-header-actions" class="contents"></div>
         <DropdownMenu>
           <DropdownMenuTrigger as-child>
             <Button
@@ -108,6 +111,7 @@ import {
   useGuestEntryResolver,
 } from "@/composables/guest/useGuestEntryResolver";
 import {
+  isDark,
   isThemePreference,
   THEME_PREFERENCES,
   useThemePreference,
@@ -119,7 +123,6 @@ import { store } from "@/plugins/store";
 import { ArrowLeft, LogOut, Palette, UserRound } from "@lucide/vue";
 import { computed, provide } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useTheme } from "vuetify";
 
 const { state } = useGuestEntryResolver();
 provide(guestEntryStateKey, state);
@@ -140,9 +143,8 @@ const menuLabel = computed(() =>
 const userInitial = computed(() => menuLabel.value.charAt(0).toUpperCase());
 
 const { themePreference, setGuestThemePreference } = useThemePreference();
-const theme = useTheme();
 const logoSrc = computed(() =>
-  theme.current.value.dark
+  isDark.value
     ? new URL("@/assets/logo/logo.svg", import.meta.url).href
     : new URL("@/assets/logo/logo-dark.svg", import.meta.url).href,
 );

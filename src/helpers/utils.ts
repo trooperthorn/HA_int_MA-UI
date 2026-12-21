@@ -13,13 +13,11 @@ import {
   MediaItemType,
   MediaType,
   Player,
-  PlayerConfig,
-  PlayerType,
   ProviderMapping,
   QueueItem,
 } from "@/plugins/api/interfaces";
 import { getBreakpointValue } from "@/plugins/breakpoint";
-import DOMPurify from "dompurify";
+import DOMPurify, { type Config as PurifyConfig } from "dompurify";
 import { marked } from "marked";
 
 import { Volume, Volume1, Volume2, VolumeX } from "@lucide/vue";
@@ -224,16 +222,18 @@ export const getAuthorsNarratorsArray = function (
 export const getAudiobookCollectionArtists = function (
   collection: MediaCollection<Audiobook>,
   selector: (book: Audiobook) => (string | Artist)[],
-): string[] {
-  const artists = new Set<string>();
+): (string | Artist)[] {
+  // one entry per name, where a linkable artist wins over a plain name
+  const people = new Map<string, string | Artist>();
 
   collection.items.forEach((book) => {
-    getAuthorsNarratorsArray(selector(book)).forEach((name) =>
-      artists.add(name),
-    );
+    selector(book).forEach((person) => {
+      const name = typeof person === "string" ? person : person.name;
+      if (typeof people.get(name) !== "object") people.set(name, person);
+    });
   });
 
-  return [...artists];
+  return [...people.values()];
 };
 
 export const getBrowseFolderName = function (browseItem: BrowseFolder) {
@@ -243,17 +243,22 @@ export const getBrowseFolderName = function (browseItem: BrowseFolder) {
   return browseItem?.name || browseItem?.path || "";
 };
 
-export const getPlayerName = function (player: Player, truncate = 26) {
-  if (!player) return "";
-  const availableChildPlayers = player.group_members.filter(
-    (x) => api.players[x]?.available && x != player.player_id,
-  );
-  if (player.type != PlayerType.GROUP && availableChildPlayers.length) {
-    return `${truncateString(player.name, truncate - 3)} +${
-      availableChildPlayers.length
-    }`;
-  }
-  return truncateString(player.name, truncate);
+/** Return the year a track was released, unless it repeats the year of the album it is listed under. */
+export const getTrackReleaseYear = function (
+  item: MediaItemType,
+  parentItem?: MediaItemType,
+): number | undefined {
+  if (item.media_type != MediaType.TRACK || !item.metadata?.release_date)
+    return undefined;
+  // release dates arrive as midnight UTC, so read the year in UTC
+  const year = new Date(item.metadata.release_date).getUTCFullYear();
+  if (
+    parentItem?.media_type == MediaType.ALBUM &&
+    "year" in parentItem &&
+    parentItem.year == year
+  )
+    return undefined;
+  return year;
 };
 
 export const getStreamingProviderMappings = function (
@@ -278,27 +283,13 @@ export const getStreamingProviderMappings = function (
 export const sleep = (delay: number) =>
   new Promise((resolve) => setTimeout(resolve, delay));
 
-// Server API schema version that introduced the opaque /imageproxy/<proxy_id>
-// endpoint, the proxy_id field on MediaItemImage, and the size whitelist
-// enforced on both the new and legacy /imageproxy routes.
-// See music-assistant/server#3960.
-const IMAGEPROXY_OPAQUE_ID_SCHEMA_VERSION = 31;
-
-// Sizes accepted by the imageproxy on schema >= 31 (both endpoints). 0 means
+// Sizes accepted by the imageproxy. 0 means
 // no resize. Anything else returns HTTP 400, so we round up to the next
 // allowed value for arbitrary caller-supplied sizes.
 const IMAGEPROXY_ALLOWED_SIZES = [80, 160, 256, 512, 1024] as const;
 
-const serverSupportsOpaqueImageProxy = function (): boolean {
-  const schema = api.serverInfo.value?.schema_version;
-  return (
-    typeof schema === "number" && schema >= IMAGEPROXY_OPAQUE_ID_SCHEMA_VERSION
-  );
-};
-
 const normalizeImageProxySize = function (size?: number): number {
   if (!size || size <= 0) return 0;
-  if (!serverSupportsOpaqueImageProxy()) return size;
   for (const allowed of IMAGEPROXY_ALLOWED_SIZES) {
     if (size <= allowed) return allowed;
   }
@@ -309,9 +300,12 @@ const normalizeImageProxySize = function (size?: number): number {
  * Get the proper image URL for player media, handling protocol mismatches
  * and backend-provided imageproxy URLs.
  *
- * - If URL is HTTP but frontend is served over HTTPS, proxy through imageproxy
+ * - If URL is HTTP but frontend is served over HTTPS, return an empty string (mixed content)
  * - If URL is already an imageproxy URL from another host, transform to use our baseUrl
  * - Otherwise return the URL as-is
+ *
+ * Returns an empty string when there is no url the browser can load, so callers
+ * can fall back to another image instead of rendering a broken one.
  */
 export const getMediaImageUrl = function (
   imageUrl: string | null | undefined,
@@ -321,10 +315,8 @@ export const getMediaImageUrl = function (
   // Handle data URLs directly
   if (imageUrl.startsWith("data:image")) return imageUrl;
 
-  // Rebuild existing imageproxy URLs with our baseUrl. Two URL shapes exist:
-  //   legacy: http://host/imageproxy?provider=tunein&size=500&path=...
-  //   opaque: http://host/imageproxy/<64-hex-id>?size=256&fmt=jpg
-  // Pass a base so relative inputs like `/imageproxy/<id>?size=...` parse,
+  // Rebuild existing imageproxy URLs (/imageproxy/<64-hex-id>?size=256&fmt=jpg)
+  // with our baseUrl. Pass a base so relative inputs like `/imageproxy/<id>?size=...` parse,
   // and swallow parse errors so a malformed input falls through unchanged.
   if (imageUrl.includes("/imageproxy")) {
     try {
@@ -336,9 +328,6 @@ export const getMediaImageUrl = function (
           ? `${api.baseUrl}/imageproxy/${proxyId}?${params}`
           : `${api.baseUrl}/imageproxy/${proxyId}`;
       }
-      if (url.searchParams.has("provider")) {
-        return `${api.baseUrl}/imageproxy?${url.searchParams.toString()}`;
-      }
     } catch {
       // fall through and return imageUrl as-is below
     }
@@ -349,11 +338,9 @@ export const getMediaImageUrl = function (
   const pageProtocol = window.location.protocol.replace(":", "");
 
   if (urlProtocol === "http" && pageProtocol === "https") {
-    // Proxy through imageproxy to avoid mixed content issues. The opaque-id
-    // form requires a server-issued proxy_id which we don't have here, so
-    // fall back to the legacy query-string form (still supported).
-    const encUrl = encodeURIComponent(encodeURIComponent(imageUrl));
-    return `${api.baseUrl}/imageproxy?path=${encUrl}`;
+    // The browser blocks it as mixed content, and proxying it needs a
+    // server-issued proxy_id which we don't have here
+    return "";
   }
 
   return imageUrl;
@@ -378,10 +365,14 @@ const imageProviderIsAvailable = function (provider: string) {
  * This matters for artwork written by a provider that is no longer loaded - a
  * metadata provider that has since been disabled, for instance. Such an image
  * stays perfectly servable, but gating it on provider availability discards it
- * and leaves the item to fall back to a generated initials avatar.
+ * and leaves the item to fall back to its media type icon.
  */
 const imageIsUsable = function (img: MediaItemImage) {
   if (img.remotely_accessible) return true;
+  // the provider list only holds the music sources this user may see, so an
+  // image of another user's private source is missing from it, while the
+  // server still serves that image through its proxy
+  if (img.proxy_id && !api.getProvider(img.provider)) return true;
   return imageProviderIsAvailable(img.provider);
 };
 
@@ -397,13 +388,11 @@ export const getMediaItemImage = function (
   // handle QueueItem
   if ("media_item" in mediaItem && mediaItem.media_item) {
     // prefer image_url provided in queueItem's streamdetails
-    if (
-      "streamdetails" in mediaItem.media_item &&
-      mediaItem.streamdetails?.stream_metadata?.image_url
-    )
+    const liveImageUrl = mediaItem.streamdetails?.stream_metadata?.image_url;
+    if (liveImageUrl && getMediaImageUrl(liveImageUrl))
       return {
         type: ImageType.THUMB,
-        path: mediaItem.streamdetails.stream_metadata.image_url,
+        path: liveImageUrl,
         provider: "builtin",
         remotely_accessible: true,
       };
@@ -465,21 +454,13 @@ export const getMediaItemImageUrl = function (
   ) {
     // force imageproxy if image is not remotely accessible or we need a resized thumb
     // Note that we play it safe here and always enforce the proxy if the schema is different
-    const normalizedSize = normalizeImageProxySize(size);
-    if (img.proxy_id && serverSupportsOpaqueImageProxy()) {
-      // canonical /imageproxy/<proxy_id>?size= form
-      const params = new URLSearchParams();
-      if (normalizedSize) params.set("size", String(normalizedSize));
-      const qs = params.toString();
-      return qs
-        ? `${api.baseUrl}/imageproxy/${img.proxy_id}?${qs}`
+    if (img.proxy_id) {
+      const normalizedSize = normalizeImageProxySize(size);
+      return normalizedSize
+        ? `${api.baseUrl}/imageproxy/${img.proxy_id}?size=${normalizedSize}`
         : `${api.baseUrl}/imageproxy/${img.proxy_id}`;
     }
-    // legacy form, for servers on schema < 31 or images without a proxy_id
-    const encUrl = encodeURIComponent(encodeURIComponent(img.path));
-    const imageUrl = `${api.baseUrl}/imageproxy?path=${encUrl}&provider=${img.provider}`;
-    if (normalizedSize) return imageUrl + `&size=${normalizedSize}`;
-    return imageUrl;
+    return img.remotely_accessible ? getMediaImageUrl(img.path) : "";
   }
   // else: return image as-is (use getMediaImageUrl for protocol handling)
   return getMediaImageUrl(img.path);
@@ -690,18 +671,63 @@ markdownPurifier.addHook("afterSanitizeAttributes", (node) => {
  * Render markdown as sanitized HTML, safe to pass to `v-html`.
  *
  * Supports the full block syntax (lists, paragraphs, ...) and turns single
- * newlines into line breaks. Links always open in a new tab.
+ * newlines into line breaks. Links always open in a new tab. The result
+ * carries no forms or style blocks.
  *
  * @param text - Markdown source. May use escaped `\n` sequences as newlines.
  */
 export const markdownToHtml = function (text: string): string {
+  return renderMarkdown(text, {});
+};
+
+/**
+ * Render markdown a provider wrote as sanitized HTML, safe to pass to `v-html`.
+ *
+ * The same as `markdownToHtml`, but without images or other media, so the
+ * text cannot load anything from a remote address.
+ *
+ * @param text - Markdown source. May use escaped `\n` sequences as newlines.
+ */
+export const providerMarkdownToHtml = function (text: string): string {
+  // svg and math are left out entirely: both can load an image themselves
+  return renderMarkdown(text, {
+    USE_PROFILES: { html: true },
+    FORBID_TAGS: ["img", "picture", "source", "video", "audio", "track"],
+    FORBID_ATTR: ["src", "srcset", "poster", "background", "style"],
+  });
+};
+
+// rendered markdown is text and links, never a form or a style block
+const NON_TEXT_TAGS = [
+  "form",
+  "input",
+  "button",
+  "select",
+  "option",
+  "optgroup",
+  "textarea",
+  "style",
+];
+
+const renderMarkdown = function (text: string, config: PurifyConfig): string {
   // some sources encode their line breaks literally; block syntax only parses on real ones
   const source = text.replaceAll("\\n", "\n").replaceAll(" \\", "\n");
   // Metadata can carry attacker-controlled HTML that reaches v-html; SANITIZE_NAMED_PROPS also blocks DOM clobbering
   return markdownPurifier.sanitize(marked(source, { breaks: true }) as string, {
+    ...config,
+    FORBID_TAGS: [...NON_TEXT_TAGS, ...(config.FORBID_TAGS ?? [])],
     SANITIZE_NAMED_PROPS: true,
   });
 };
+
+/**
+ * Whether an image source is embedded in the value itself (a `data:image/`
+ * URI), so drawing it loads nothing from a remote address.
+ *
+ * @param src - The image source to check.
+ */
+export const isEmbeddedImage = (src?: string | null): src is string =>
+  !!src && src.trimStart().toLowerCase().startsWith("data:image/");
 
 /**
  * Copy text to the clipboard.
@@ -789,30 +815,6 @@ const legacyCopy = function (text: string): boolean {
   }
 
   return copied;
-};
-
-/**
- * Check if a player config should be hidden from settings due to being a
- * Sendspin web player that is currently unavailable.
- *
- * This prevents users from being confused by a lot of auto-generated players
- * in the Players and Providers settings pages.
- */
-export const isHiddenSendspinWebPlayer = function (
-  playerConfig: PlayerConfig,
-): boolean {
-  if (playerConfig.provider !== "sendspin") return false;
-
-  const name = playerConfig.default_name || "";
-  if (
-    !name.startsWith("Music Assistant (") && // PWA app
-    !name.startsWith("Music Assistant Web (") // Regular web interface
-  ) {
-    return false;
-  }
-
-  const player = api.players[playerConfig.player_id];
-  return !player?.available;
 };
 
 export const getVolumeIconComponent = function (

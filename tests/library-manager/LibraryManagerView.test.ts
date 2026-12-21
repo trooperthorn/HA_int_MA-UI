@@ -29,7 +29,8 @@ const source = vi.hoisted(() => ({
 vi.mock("@/plugins/api", () => {
   const api = {
     playMedia: mocks.playMedia,
-    toggleFavorite: vi.fn(),
+    addItemToFavorites: vi.fn(async () => {}),
+    removeItemFromFavorites: vi.fn(async () => {}),
     getLibraryGenres: vi.fn(async () => []),
     subscribe: vi.fn(() => () => {}),
   };

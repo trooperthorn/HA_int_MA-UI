@@ -1,5 +1,16 @@
 # The Sendspin SDK patch
 
+> **Status, 2026-12-20: not applied.** The merge of upstream 2.17.405 moved
+> the web player to `@sendspin/sendspin-js` 6.1.0, which this 5.0.0 patch
+> cannot apply to. The patch file and its `patchedDependencies` entry are
+> removed; the last copy is `patches/@sendspin__sendspin-js@5.0.0.patch` at
+> commit 34f1625a. 6.1.0 has its own `leaveGroup`, `setPreferredFormat`,
+> output delay and role activation. It does not have FLAC through
+> WebCodecs, `latencyHint`, `setAvailable`, or a metadata and artwork
+> client without the player role, so the phone `latencyHint` is no longer
+> passed and `#/sendspin-display` reports "unsupported". The rest of this
+> page describes the 5.0.0 patch as it was.
+
 The web player is `@sendspin/sendspin-js` 5.0.0. The fork does not carry a
 copy of the library; it patches the installed package at install time with
 [pnpm's patch mechanism](https://pnpm.io/cli/patch). The diff lives in

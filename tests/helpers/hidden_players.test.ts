@@ -18,8 +18,7 @@ vi.mock("@/plugins/store", async () => {
   return {
     store: reactive({
       currentUser: undefined as
-        | undefined
-        | { preferences: Record<string, unknown> },
+        undefined | { preferences: Record<string, unknown> },
     }),
   };
 });

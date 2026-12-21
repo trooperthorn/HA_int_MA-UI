@@ -6,6 +6,8 @@ import {
 import type { LibraryFilter } from "@/library-manager/composables/useLibraryFilter";
 import {
   MediaType,
+  SortDirection,
+  SortField,
   type BackgroundTask,
   type Track,
 } from "@/plugins/api/interfaces";
@@ -121,13 +123,32 @@ describe("useItemSource", () => {
       undefined,
       TRACK_PAGE_SIZE,
       0,
-      "name",
+      SortField.NAME,
+      SortDirection.ASC,
       undefined,
       undefined,
     );
     expect(source.rows.value).toHaveLength(TRACK_PAGE_SIZE);
     expect(source.total.value).toBe(12418);
     expect(source.allLoaded.value).toBe(false);
+  });
+
+  it("splits the manager's sort key into the server's field and direction", async () => {
+    mockGetLibraryTracks.mockResolvedValue(page(0));
+    filter.value = { ...filter.value, sortBy: "track_artist_name_desc" };
+    scope.run(() => useItemSource(filter));
+    await flushPromises();
+
+    expect(mockGetLibraryTracks).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      TRACK_PAGE_SIZE,
+      0,
+      SortField.ARTIST_NAME,
+      SortDirection.DESC,
+      undefined,
+      undefined,
+    );
   });
 
   it("loads the page an index falls in, once", async () => {
@@ -158,7 +179,8 @@ describe("useItemSource", () => {
       undefined,
       TRACK_PAGE_SIZE,
       0,
-      "name",
+      SortField.NAME,
+      SortDirection.ASC,
       undefined,
       undefined,
     );
@@ -366,7 +388,8 @@ describe("useItemSource", () => {
       undefined,
       TRACK_PAGE_SIZE,
       0,
-      "name",
+      SortField.NAME,
+      SortDirection.ASC,
       true,
       undefined,
       undefined,

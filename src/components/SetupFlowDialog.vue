@@ -12,6 +12,7 @@
       >
         <span class="flex shrink-0 items-center justify-center">
           <ProviderIcon v-if="iconDomain" :domain="iconDomain" :size="32" />
+          <Toolbox v-else-if="launch?.kind === 'troubleshoot'" :size="28" />
           <Settings2 v-else :size="28" />
         </span>
         <div class="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -27,6 +28,18 @@
 
       <!-- Body -->
       <div class="min-h-[120px] flex-1 overflow-y-auto px-5 py-5">
+        <Alert
+          v-if="dependencyNotice"
+          variant="info"
+          class="mb-4"
+          data-testid="setup-flow-dependency-notice"
+        >
+          <Info />
+          <AlertDescription class="text-current">
+            {{ dependencyNotice }}
+          </AlertDescription>
+        </Alert>
+
         <!-- Starting / loading state (no step yet) -->
         <div v-if="!step" class="flex items-center justify-center py-8">
           <Spinner class="text-primary size-11" />
@@ -50,6 +63,26 @@
             <AlertDescription>{{ step.errors.base }}</AlertDescription>
           </Alert>
 
+          <div
+            v-if="step.copy_text"
+            class="mb-4 flex w-full max-w-full items-center gap-2 rounded-md border px-3 py-2"
+          >
+            <code class="min-w-0 flex-1 break-all font-mono text-sm">{{
+              step.copy_text
+            }}</code>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="shrink-0"
+              :aria-label="$t('settings.setup_flow.copy')"
+              :title="$t('settings.setup_flow.copy')"
+              @click="copyExternalText"
+            >
+              <Copy :size="16" />
+            </Button>
+          </div>
+
           <form ref="formRef" @submit.prevent="submit">
             <div
               v-for="entry in visibleFormEntries"
@@ -63,7 +96,6 @@
                 :disabled="busy || isDisabled(entry)"
                 @update:value="onValueUpdate(entry, $event)"
                 @toggle-password="showPasswordValues = !showPasswordValues"
-                @help="onEntryHelp(entry)"
               />
               <div
                 v-if="step.errors && step.errors[entry.key]"
@@ -94,8 +126,26 @@
           <div
             class="flex w-full flex-col items-center justify-center gap-4 py-3 text-center"
           >
+            <div
+              v-if="step.copy_text"
+              class="flex w-full max-w-full items-center gap-2 rounded-md border px-3 py-2"
+            >
+              <code class="min-w-0 flex-1 break-all font-mono text-sm">{{
+                step.copy_text
+              }}</code>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="shrink-0"
+                :aria-label="$t('settings.setup_flow.copy')"
+                :title="$t('settings.setup_flow.copy')"
+                @click="copyExternalText"
+              >
+                <Copy :size="16" />
+              </Button>
+            </div>
             <Button size="lg" @click="openExternal">
-              <ExternalLink :size="18" />
+              <ExternalLink class="size-4.5" />
               {{ $t("settings.setup_flow.open_external") }}
             </Button>
             <div
@@ -127,7 +177,7 @@
             class="flex w-full flex-col items-center justify-center gap-4 py-3 text-center"
           >
             <img
-              v-if="step.image"
+              v-if="isEmbeddedImage(step.image)"
               :src="step.image"
               alt=""
               class="max-h-[220px] max-w-[220px] rounded-lg"
@@ -156,9 +206,18 @@
             class="flex flex-col items-center justify-center gap-3 py-3 text-center"
           >
             <span
+              v-if="finishedWithSuccess"
               class="flex size-[72px] items-center justify-center rounded-full bg-green-500/15 text-green-600 dark:text-green-500"
             >
               <CircleCheck :size="40" />
+            </span>
+            <!-- an ending that changed nothing gets a neutral icon -->
+            <span
+              v-else
+              class="bg-muted text-muted-foreground flex size-[72px] items-center justify-center rounded-full"
+            >
+              <LifeBuoy v-if="problemReport" :size="40" />
+              <Info v-else :size="40" />
             </span>
             <h3 class="text-base font-semibold">
               {{ step.title ?? $t("settings.setup_flow.success_title") }}
@@ -168,7 +227,55 @@
               :text="step.description"
               class="text-muted-foreground w-full text-sm leading-relaxed select-text [&_*]:select-text"
             />
+            <SetupFlowProblemReport
+              v-if="problemReport"
+              :domain="problemReport.domain ?? ''"
+              :summary="problemReport.summary ?? ''"
+              :details="problemReport.details ?? ''"
+              :description="problemReport.description ?? ''"
+              :ai-analysis="problemReport.ai_analysis ?? ''"
+              class="mt-2"
+            />
           </div>
+          <section
+            v-if="dependents.length"
+            class="mt-4 flex flex-col gap-2"
+            data-testid="setup-flow-dependents"
+          >
+            <h4 class="text-sm font-medium">
+              {{ $t("settings.setup_flow.dependents_title", [providerName]) }}
+            </h4>
+            <ItemGroup class="gap-2">
+              <Item
+                v-for="dependent in dependents"
+                :key="dependent.domain"
+                variant="outline"
+                size="sm"
+              >
+                <ItemMedia>
+                  <ProviderIcon :domain="dependent.domain" :size="32" />
+                </ItemMedia>
+                <ItemContent>
+                  <ItemTitle>{{ dependent.name }}</ItemTitle>
+                  <ItemDescription>{{ dependent.description }}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    :aria-label="
+                      $t('settings.catalog.add_named', { name: dependent.name })
+                    "
+                    data-testid="setup-flow-add-dependent"
+                    @click="addDependent(dependent.domain)"
+                  >
+                    <Plus class="size-4" aria-hidden="true" />
+                    {{ $t("add") }}
+                  </Button>
+                </ItemActions>
+              </Item>
+            </ItemGroup>
+          </section>
         </template>
 
         <!-- ABORT step -->
@@ -206,9 +313,10 @@
 
       <!-- Actions -->
       <DialogFooter v-if="step" class="border-t px-4 py-3 sm:items-center">
+        <!-- the footer stacks in reverse on a phone; order-last keeps this above the buttons -->
         <div
           v-if="countdownText"
-          class="text-muted-foreground mr-auto flex items-center gap-1.5 text-xs"
+          class="text-muted-foreground mr-auto flex items-center gap-1.5 text-xs max-sm:order-last"
         >
           <Clock :size="14" />
           <span>{{ countdownText }}</span>
@@ -267,35 +375,12 @@
       </DialogFooter>
     </DialogContent>
   </Dialog>
-
-  <!-- Per-field help dialog -->
-  <Dialog :open="helpEntry !== undefined" @update:open="onHelpOpenChange">
-    <DialogContent class="sm:max-w-[480px]">
-      <DialogHeader>
-        <DialogTitle>{{ helpEntry?.label }}</DialogTitle>
-      </DialogHeader>
-      <MarkdownText
-        :text="helpEntry?.description"
-        class="text-muted-foreground text-sm"
-      />
-      <DialogFooter>
-        <Button
-          v-if="helpEntry?.help_link"
-          variant="outline"
-          @click="openLink(helpEntry!.help_link!)"
-        >
-          {{ $t("read_more") }}
-        </Button>
-        <Button @click="helpEntry = undefined">{{ $t("close") }}</Button>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
 </template>
 
 <script setup lang="ts">
 import MarkdownText from "@/components/MarkdownText.vue";
-import { isWebUrl, openWebUrl } from "@/helpers/utils";
 import ProviderIcon from "@/components/ProviderIcon.vue";
+import SetupFlowProblemReport from "@/components/SetupFlowProblemReport.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -306,9 +391,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { serverNow } from "@/composables/useServerTime";
+import {
+  copyToClipboard,
+  isEmbeddedImage,
+  isWebUrl,
+  openWebUrl,
+} from "@/helpers/utils";
+import { getAddableDependents } from "@/helpers/provider_add";
+import { embeddedProviderDomain } from "@/helpers/provider_domain";
+import { getMicrophoneBlock } from "@/helpers/sendspin-sync/microphone";
+import { isInVuetifyOverlay } from "@/helpers/vuetify_overlay";
 import {
   allRequiredValuesPresent,
   isEntryDisabled,
@@ -321,9 +425,14 @@ import {
   ConfigEntryType,
   type ConfigValueType,
   FlowStepType,
+  type ProviderManifest,
+  REPORT_ISSUE_STEP_ID,
   SECURE_STRING_SUBSTITUTE,
   SILENT_FINISH_STEP_ID,
   type SetupFlowStep,
+  TROUBLESHOOT_FIXED_STEP_IDS,
+  TROUBLESHOOT_RECONFIGURE_STEP_ID,
+  TROUBLESHOOT_SENDSPIN_SYNC_STEP_ID,
 } from "@/plugins/api/interfaces";
 import { eventbus, type SetupFlowDialogEvent } from "@/plugins/eventbus";
 import { $t } from "@/plugins/i18n";
@@ -331,10 +440,14 @@ import { store } from "@/plugins/store";
 import {
   CircleCheck,
   Clock,
+  Copy,
   ExternalLink,
   Info,
+  LifeBuoy,
+  Plus,
   Settings2,
   ShieldCheck,
+  Toolbox,
   TriangleAlert,
 } from "@lucide/vue";
 import {
@@ -345,7 +458,7 @@ import {
   ref,
   watch,
 } from "vue";
-import { useRouter } from "vue-router";
+import { START_LOCATION, useRouter } from "vue-router";
 import { toast } from "vue-sonner";
 import ConfigEntryRow from "@/views/settings/ConfigEntryRow.vue";
 
@@ -357,7 +470,8 @@ const step = ref<SetupFlowStep | null>(null);
 const launch = ref<SetupFlowDialogEvent | null>(null);
 const formEntries = ref<ConfigEntry[]>([]);
 const showPasswordValues = ref(false);
-const helpEntry = ref<ConfigEntry | undefined>(undefined);
+// the providers that depend on the one just set up and can be added next
+const dependents = ref<ProviderManifest[]>([]);
 // on the server's clock, since the step's `expires_at` is a server timestamp
 const now = ref(serverNow());
 
@@ -370,6 +484,8 @@ let launchSeq = 0;
 // never changes mid-flow, so it can't be used for that)
 let stepSeq = 0;
 let completionNotified = false;
+// values the launch asked for in the first form step, cleared once that step is built
+let initialValues: Record<string, ConfigValueType> | null = null;
 
 let unsubscribeFlow: (() => void) | null = null;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
@@ -403,29 +519,48 @@ const iconDomain = computed(() => {
   if (launch.value.kind === "provider") return launch.value.domain;
   if (launch.value.kind === "reconfigure")
     return api.providers[launch.value.instanceId]?.domain;
-  if (launch.value.kind === "player")
-    return api.players[launch.value.playerId]?.provider
-      ? api.getProviderManifest(api.players[launch.value.playerId].provider)
-          ?.domain
-      : undefined;
-  return undefined;
+  if (launch.value.kind === "troubleshoot" && launch.value.instanceId) {
+    // a provider that failed to load is not in the store, its id still names it
+    return (
+      api.providers[launch.value.instanceId]?.domain ??
+      embeddedProviderDomain(launch.value.instanceId)
+    );
+  }
+  const playerId = launch.value.playerId;
+  const playerProvider = playerId ? api.players[playerId]?.provider : undefined;
+  return playerProvider
+    ? api.getProviderManifest(playerProvider)?.domain
+    : undefined;
 });
+
+// the name of the provider a provider flow sets up
+const providerName = computed(() =>
+  launch.value?.kind === "provider" ? manifestName(launch.value.domain) : "",
+);
 
 // names what the flow is setting up; heads the dialog for every step
 const flowTitle = computed(() => {
   if (!launch.value) return "";
   if (launch.value.kind === "provider") {
-    const name =
-      api.getProviderManifest(launch.value.domain)?.name || launch.value.domain;
-    return $t("settings.setup_flow.setup_title", [name]);
+    return $t("settings.setup_flow.setup_title", [providerName.value]);
   }
-  // the launch event carries only an id, so neither instance nor player is
-  // guaranteed to be in the store; both fall back to an unnamed title
+  // neither instance nor player is guaranteed to be in the store; both fall
+  // back to an unnamed title
   if (launch.value.kind === "reconfigure") {
-    const instance = api.providers[launch.value.instanceId];
-    return instance
-      ? $t("settings.setup_flow.reconfigure_title", [instance.name])
+    const name =
+      launch.value.name || api.providers[launch.value.instanceId]?.name;
+    return name
+      ? $t("settings.setup_flow.reconfigure_title", [name])
       : $t("settings.reconfigure");
+  }
+  if (launch.value.kind === "troubleshoot") {
+    const { playerId, instanceId } = launch.value;
+    const name = playerId
+      ? api.players[playerId]?.name
+      : instanceId && (launch.value.name || api.providers[instanceId]?.name);
+    return name
+      ? $t("settings.setup_flow.troubleshoot_title", [name])
+      : $t("settings.troubleshoot");
   }
   const player = api.players[launch.value.playerId];
   return player
@@ -433,14 +568,17 @@ const flowTitle = computed(() => {
     : $t("settings.setup_flow.setup_player_title");
 });
 
-// the step's own title, shown under the flow title. Only the steps the user acts on
-// hoist it; the finish and abort screens keep theirs next to their status icon
+// the step's own title, shown under the flow title unless it repeats it. Only the
+// steps the user acts on hoist it; the finish and abort screens keep theirs next to
+// their status icon
 const stepTitle = computed(() => {
-  if (step.value?.type === FlowStepType.FORM) return step.value.title || "";
+  let title = "";
+  if (step.value?.type === FlowStepType.FORM) title = step.value.title || "";
   if (step.value?.type === FlowStepType.EXTERNAL) {
-    return step.value.title ?? $t("settings.setup_flow.external_default_title");
+    title =
+      step.value.title ?? $t("settings.setup_flow.external_default_title");
   }
-  return "";
+  return title === flowTitle.value ? "" : title;
 });
 
 const visibleFormEntries = computed(() =>
@@ -469,6 +607,35 @@ const autoAdvanceEntry = computed(() => {
   return entry.required && isExpandedChoice ? entry : undefined;
 });
 
+// the troubleshooter ends with the problem to report when nothing helps
+const problemReport = computed(() =>
+  launch.value?.kind === "troubleshoot" &&
+  step.value?.type === FlowStepType.FINISH &&
+  step.value.step_id === REPORT_ISSUE_STEP_ID
+    ? step.value.result
+    : undefined,
+);
+
+// a setup always succeeds once it finishes; the troubleshooter only where it fixed
+// something, its other endings explain how things stand
+const finishedWithSuccess = computed(
+  () =>
+    launch.value?.kind !== "troubleshoot" ||
+    TROUBLESHOOT_FIXED_STEP_IDS.includes(step.value?.step_id ?? ""),
+);
+
+// why a flow sets up another provider than the one the user picked
+const dependencyNotice = computed(() => {
+  if (launch.value?.kind !== "provider" || isTerminal.value) return "";
+  const { continueWith } = launch.value;
+  return continueWith
+    ? $t("settings.setup_flow.dependency_first", [
+        manifestName(continueWith.domain),
+        providerName.value,
+      ])
+    : "";
+});
+
 const canOpenInstanceSettings = computed(
   () => launch.value?.kind === "provider" && !!step.value?.result?.instance_id,
 );
@@ -491,8 +658,16 @@ onMounted(() => {
   eventbus.on("setupFlowDialog", onLaunch);
 });
 
+// a link inside a step that opens another page in the same tab has taken the
+// user away from the flow, so it ends instead of covering that page
+const removeRouteGuard = router.afterEach((to, from, failure) => {
+  if (failure || !open.value || from === START_LOCATION) return;
+  if (to.path !== from.path) close();
+});
+
 onBeforeUnmount(() => {
   eventbus.off("setupFlowDialog", onLaunch);
+  removeRouteGuard();
   cleanupFlow();
   stopCountdown();
 });
@@ -548,6 +723,7 @@ async function onLaunch(evt: SetupFlowDialogEvent) {
   // proxy-wraps the stored event, so it never equals the raw evt again
   const seq = ++launchSeq;
   completionNotified = false;
+  initialValues = evt.kind === "provider" ? (evt.initialValues ?? null) : null;
   launch.value = evt;
   step.value = null;
   busy.value = true;
@@ -570,6 +746,13 @@ function startFlow(evt: SetupFlowDialogEvent): Promise<SetupFlowStep> {
   if (evt.kind === "provider") return api.setupProvider(evt.domain);
   if (evt.kind === "reconfigure")
     return api.reconfigureProvider(evt.instanceId);
+  if (evt.kind === "troubleshoot") {
+    return api.troubleshoot({
+      player_id: evt.playerId,
+      instance_id: evt.instanceId,
+      area: evt.area,
+    });
+  }
   return api.setupPlayer(evt.playerId);
 }
 
@@ -589,19 +772,24 @@ function applyStep(newStep: SetupFlowStep) {
     newStep.type !== FlowStepType.ABORT &&
     !unsubscribeFlow
   ) {
-    unsubscribeFlow = api.subscribeSetupFlow(newStep.flow_id, applyStep);
+    unsubscribeFlow = api.subscribeSetupFlow(newStep.flow_id, applyPushedStep);
   }
   if (isTerminal.value && unsubscribeFlow) {
     unsubscribeFlow();
     unsubscribeFlow = null;
   }
-  if (
-    isTerminal.value &&
-    !completionNotified &&
-    (launch.value?.kind === "reconfigure" || launch.value?.kind === "player")
-  ) {
+  if (handOverToReconfigure(newStep)) return;
+  if (handOverToSendspinSync(newStep)) return;
+  if (isTerminal.value && !completionNotified && launch.value) {
     completionNotified = true;
     launch.value.onFlowEnded?.(newStep.type === FlowStepType.FINISH);
+  }
+  if (
+    newStep.type === FlowStepType.FINISH &&
+    launch.value?.kind === "provider"
+  ) {
+    if (continueWithDependent(launch.value)) return;
+    void loadDependents(launch.value.domain);
   }
 
   // a silent finish (e.g. a one-click device approval) needs no success screen
@@ -631,15 +819,134 @@ function applyStep(newStep: SetupFlowStep) {
   }
 }
 
+/**
+ * Replace the troubleshooter with the reconfigure flow of the provider it hands over;
+ * that flow reports to whoever launched the troubleshooter once it ends.
+ *
+ * @returns Whether the step handed over.
+ */
+function handOverToReconfigure(newStep: SetupFlowStep): boolean {
+  const instanceId = newStep.result?.instance_id;
+  if (
+    launch.value?.kind !== "troubleshoot" ||
+    newStep.type !== FlowStepType.FINISH ||
+    newStep.step_id !== TROUBLESHOOT_RECONFIGURE_STEP_ID ||
+    !instanceId
+  ) {
+    return false;
+  }
+  const { name, onFlowEnded } = launch.value;
+  void onLaunch({
+    kind: "reconfigure",
+    instanceId,
+    // the name the launch gave is that of the provider it started at
+    name: launch.value.instanceId === instanceId ? name : undefined,
+    onFlowEnded,
+  });
+  return true;
+}
+
+/**
+ * Leave the troubleshooter for the Sendspin Sync page, which picks its own speakers;
+ * whoever launched it hears that it finished, as on its other endings that save nothing.
+ *
+ * @returns Whether the step handed over.
+ */
+function handOverToSendspinSync(newStep: SetupFlowStep): boolean {
+  if (
+    launch.value?.kind !== "troubleshoot" ||
+    newStep.type !== FlowStepType.FINISH ||
+    newStep.step_id !== TROUBLESHOOT_SENDSPIN_SYNC_STEP_ID
+  ) {
+    return false;
+  }
+  if (!completionNotified) {
+    completionNotified = true;
+    launch.value.onFlowEnded?.(true);
+  }
+  close(false);
+  void router.push({ name: "sendspin-sync" });
+  return true;
+}
+
+/**
+ * The answer to a step that offers Sendspin Sync next to one other option, where this
+ * browser can not open a microphone: that other option, as nothing can be measured here.
+ *
+ * @returns The values to submit, undefined for a step that is shown to the user.
+ */
+function getSendspinSyncChoiceAnswer(
+  candidate: SetupFlowStep,
+): Record<string, ConfigValueType> | undefined {
+  if (
+    launch.value?.kind !== "troubleshoot" ||
+    candidate.type !== FlowStepType.FORM ||
+    getMicrophoneBlock() === null
+  ) {
+    return undefined;
+  }
+  for (const entry of candidate.entries) {
+    const others = entry.options.filter(
+      (option) => option.value !== TROUBLESHOOT_SENDSPIN_SYNC_STEP_ID,
+    );
+    if (entry.options.length === 2 && others.length === 1) {
+      return { [entry.key]: others[0].value };
+    }
+  }
+  return undefined;
+}
+
+function applyPushedStep(pushedStep: SetupFlowStep) {
+  // the request that receives such a step answers it and applies what follows
+  if (getSendspinSyncChoiceAnswer(pushedStep)) return;
+  applyStep(pushedStep);
+}
+
+/**
+ * Replace a finished provider flow with the setup flow of the provider the launch
+ * continues with.
+ *
+ * @returns Whether the flow continued.
+ */
+function continueWithDependent(
+  providerLaunch: Extract<SetupFlowDialogEvent, { kind: "provider" }>,
+): boolean {
+  const { continueWith } = providerLaunch;
+  if (!continueWith) return false;
+  void onLaunch({ kind: "provider", ...continueWith });
+  return true;
+}
+
+// a late answer must not offer the dependents on a step the dialog moved past
+async function loadDependents(domain: string) {
+  const seq = stepSeq;
+  try {
+    const manifests = await getAddableDependents(domain);
+    if (open.value && seq === stepSeq) dependents.value = manifests;
+  } catch {
+    // the api reports the failure itself; the finish screen stands without them
+  }
+}
+
+function addDependent(domain: string) {
+  void onLaunch({ kind: "provider", domain });
+}
+
 function buildForm(formStep: SetupFlowStep, preserveValues: boolean) {
   const previous: Record<string, ConfigValueType | undefined> = {};
   if (preserveValues) {
     for (const entry of formEntries.value) previous[entry.key] = entry.value;
   }
+  // the first form step starts from the values the launch asked for; a key the step
+  // has no entry for is left out, and a later step starts from what the server sends
+  const launchValues = initialValues ?? {};
+  initialValues = null;
   formEntries.value = formStep.entries.map((entry) => {
     const copy: ConfigEntry = { ...entry };
     if (preserveValues && entry.key in previous) {
       copy.value = previous[entry.key];
+    } else if (entry.key in launchValues) {
+      copy.value = launchValues[entry.key];
     } else if (copy.value === undefined || copy.value === null) {
       copy.value = copy.default_value;
     }
@@ -675,7 +982,10 @@ async function submit() {
   const flowId = step.value.flow_id;
   const seq = stepSeq;
   try {
-    const nextStep = await api.submitSetupFlow(flowId, values);
+    let nextStep = await api.submitSetupFlow(flowId, values);
+    // where Sendspin Sync can not run, go straight on with the other option
+    const answer = getSendspinSyncChoiceAnswer(nextStep);
+    if (answer) nextStep = await api.submitSetupFlow(flowId, answer);
     // the dialog may have been closed, a new flow started, or a pushed update
     // already advanced us past this step while the request ran
     if (!open.value || seq !== stepSeq) return;
@@ -703,8 +1013,14 @@ function openExternal() {
   openWebUrl(step.value?.url);
 }
 
-function openLink(url: string) {
-  openWebUrl(url);
+async function copyExternalText() {
+  const copyText = step.value?.copy_text;
+  if (!copyText) return;
+  if (await copyToClipboard(copyText)) {
+    toast.success($t("settings.setup_flow.copy_success"));
+  } else {
+    toast.error($t("settings.setup_flow.copy_failed"));
+  }
 }
 
 function openInstanceSettings() {
@@ -754,17 +1070,7 @@ function onGuardedClose(event: Event) {
   // step) teleport OUTSIDE the dialog DOM, so Reka would treat interacting with
   // them as an outside click and dismiss the whole dialog. Keep it open when the
   // interaction lands inside a Vuetify overlay.
-  const original = (event as CustomEvent).detail?.originalEvent as
-    | Event
-    | undefined;
-  const target = (original?.target ?? event.target) as HTMLElement | null;
-  if (target?.closest?.(".v-overlay-container, .v-overlay, .v-menu")) {
-    event.preventDefault();
-  }
-}
-
-function onHelpOpenChange(value: boolean) {
-  if (!value) helpEntry.value = undefined;
+  if (isInVuetifyOverlay(event)) event.preventDefault();
 }
 
 function close(sendAbort = true) {
@@ -779,10 +1085,11 @@ function close(sendAbort = true) {
   stepSeq++;
   step.value = null;
   launch.value = null;
+  initialValues = null;
   formEntries.value = [];
+  dependents.value = [];
   busy.value = false;
   showPasswordValues.value = false;
-  helpEntry.value = undefined;
 }
 
 function cleanupFlow() {
@@ -792,12 +1099,11 @@ function cleanupFlow() {
   }
 }
 
-function onEntryHelp(entry: ConfigEntry) {
-  if (entry.description) helpEntry.value = entry;
-  else if (entry.help_link) openLink(entry.help_link);
-}
-
 function isDisabled(entry: ConfigEntry): boolean {
   return isEntryDisabled(entry, formEntries.value);
+}
+
+function manifestName(domain: string): string {
+  return api.getProviderManifest(domain)?.name || domain;
 }
 </script>

@@ -61,7 +61,6 @@
     "playlist": "Playlist",
     "playlist_tracks": "Playlist tracks",
     "playlists": "Playlists",
-    "provider_details": "Provider details",
     "queue": "Queue",
     "queue_clear": "Clear queue",
     "queue_delete": "Delete item",
@@ -79,29 +78,14 @@
     "search": "Search",
     "settings": {
         "add_new": "Add new",
-        "add_provider": "Add a new provider",
-        "advanced_settings": "Advanced settings",
-        "check_docs": "Check out the documentation",
-        "config_player": "Configure player: {0}",
-        "configure": "Configure",
         "delete": "Delete",
         "disable": "Disable",
         "documentation": "Documentation",
         "enable": "Enable",
         "enable_player": "Enable this player",
-        "enable_provider": "Enable this provider entry",
-        "enabled": "Enable",
         "invalid_input": "The input is invalid",
         "metadataproviders": "Metadata providers",
-        "musicproviders": "Music providers",
-        "need_help_setup_provider": "Need help setting up this provider ?",
-        "no_providers": "No Music Providers configured",
-        "no_providers_detail": "Start your Music Assistant experience by adding your Music providers below.",
-        "not_loaded": "The provider is not (yet) loaded",
-        "player_address": "Address",
         "player_disabled": "This player is disabled",
-        "player_id": "Player ID",
-        "player_model": "Model",
         "player_name": "Custom player name",
         "player_not_available": "This player is not (yet) available",
         "player_provider": "Provider",
@@ -109,18 +93,14 @@
         "player_type_label": "Player type",
         "playerproviders": "Player providers",
         "players": "Players",
-        "pluginproviders": "Plugin providers",
         "provider_disabled": "This provider entry is disabled",
         "provider_name": "Custom name for this provider entry",
-        "providers": "Providers",
         "reload": "Reload",
         "save": "Save",
         "settings": "Settings",
         "sync": "Synchronise now",
         "sync_running": "This provider is now being synchronised",
-        "core_modules": "Core modules",
         "server_info": "Server information",
-        "server_id": "Server ID",
         "server_version": "Server version",
         "server_as_addon": "Home Assistant add-on",
         "artists_in_library": "Artists in library",
@@ -129,12 +109,9 @@
         "playlists_in_library": "Playlists in library",
         "radio_in_library": "Radio in library",
         "download_log": "Download logfile",
-        "edit_group_members": "Edit group members",
-        "add_new_provider_button": "Add {0} provider",
         "add_group_player": "Add group player",
         "group_members": "Group members",
         "default": "default",
-        "provider_depends_on_confirm": "Before you can set up {0}, you need to have the {1} provider configured, do you want to do that now?",
         "theme": {
             "label": "Theme",
             "options": {
@@ -174,23 +151,13 @@
                 "lt_LT": "Lithuanian"
             }
         },
-        "no_music_providers": "No Music Providers configured",
-        "no_music_providers_detail": "Start your Music Assistant experience by adding your Music providers.",
-        "no_player_providers": "No Player Providers configured",
-        "no_player_providers_detail": "Configure player providers to select devices where Music Assistant can output your music.",
-        "dynamic_members": {
-            "label": "Dynamic group members",
-            "description": "Allow members to (temporarily) join\/leave the group dynamically, so the group more or less behaves the same as manually syncing players together, with the main difference being that the group player will hold the queue."
-        },
         "dsp": {
-            "configure_on": "Configuring DSP on: {name}",
             "disabled_message": "DSP is currently disabled. Enable it using the switch above",
             "input": "Input",
             "output": "Output",
             "filter": {
                 "add": "Add Filter",
-                "type": "Filter Type",
-                "new": "New {type}"
+                "type": "Filter Type"
             },
             "move_up": "Move Up",
             "move_down": "Move Down",
@@ -251,22 +218,6 @@
                 "remove_confirm": "Are you sure you want to remove this DSP preset?"
             }
         },
-        "dsp_note_multi_device_group": {
-            "label": "You can configure the DSP for each player individually."
-        },
-        "dsp_note_multi_device_group_unsupported": {
-            "label": "This group type does not support DSP when playing to multiple devices."
-        },
-        "add_group_player_desc_universal": "By creating a Universal Player Group, you can group players from different providers\/ecosystems together. \nThis will distribute the same audio to all member players (but not in sync).",
-        "edit_provider": "Edit provider: {0}",
-        "metadata": "Metadata",
-        "metadataprovider": "Metadata provider",
-        "music": "Music",
-        "musicprovider": "Music provider",
-        "player": "Player",
-        "playerprovider": "Player provider",
-        "plugin": "Plugin",
-        "pluginprovider": "Plugin provider",
         "providers_total": "{count} total provider | {count} total providers",
         "stage": {
             "label": "Stage",
@@ -283,11 +234,7 @@
             "label": "Force mobile layout",
             "description": "Force the mobile layout (with the menu-navigation at the bottom), even on larger screens."
         },
-        "providers_description": "Manage your music sources, player providers and plugins",
         "players_description": "Configure and manage your audio output devices",
-        "frontend_description": "Customise the user interface theme and appearance",
-        "provider_type": "Type",
-        "onboarding_title": "Welcome to Music Assistant!",
         "profile_description": "Manage your personal account settings and preferences",
         "users": "Users",
         "users_description": "Manage user accounts, roles, and permissions",
@@ -304,55 +251,41 @@
         "bug_reports": "Bug Reports",
         "discussion_forums": "Discussion Forums",
         "license": "Licence",
-        "open_home_foundation": "Open Home Foundation",
         "proud_part_of": "Proud part of",
         "core_module": {
             "cache": {
-                "name": "Cache",
-                "description": "Configuration of the core module that handles caching of data across the application"
+                "name": "Cache"
             },
             "metadata": {
-                "name": "Metadata",
-                "description": "Configuration of the core metadata management module"
+                "name": "Metadata"
             },
             "music": {
-                "name": "Music",
-                "description": "Configuration of the core music (library) management module"
+                "name": "Music"
             },
             "players": {
-                "name": "Players",
-                "description": "Configuration of the core player management module"
+                "name": "Players"
             },
             "player_queues": {
-                "name": "Player Queues",
-                "description": "Configuration of the core player queue management module"
-            },
-            "remote_access": {
-                "name": "Remote Access",
-                "description": "Enables remote access to your Music Assistant server"
+                "name": "Player Queues"
             },
             "streams": {
-                "name": "Streams",
-                "description": "Configuration of the audio streaming and processing engine"
+                "name": "Streams"
             },
             "webserver": {
-                "name": "Webserver",
-                "description": "Configuration of the web server and API"
+                "name": "Webserver"
             }
         },
         "remote_access": "Remote Access",
         "remote_access_description": "Securely access Music Assistant from anywhere",
-        "remote_access_title": "Secure Remote Access",
         "remote_access_explanation_intro": "Remote Access allows you to securely connect to your Music Assistant server from anywhere in the world.",
-        "remote_access_explanation_ha_cloud": "For the best experience and reliability, a Home Assistant Cloud subscription is required.",
+        "remote_access_explanation_ha_cloud": "For the best experience and reliability, a Home Assistant Link subscription is required.",
         "remote_access_feature_webrtc": "Based on WebRTC technology for peer-to-peer connections",
         "remote_access_feature_encrypted": "End-to-end encrypted - your data stays private",
         "remote_access_feature_no_port_forwarding": "No port forwarding or VPN required",
-        "remote_access_mode_optimized": "Optimised Mode (HA Cloud)",
+        "remote_access_mode_optimized": "Optimised Mode (Home Assistant Link)",
         "remote_access_mode_basic": "Running in Basic Mode",
-        "remote_access_mode_optimized_description": "Using STUN\/TURN servers from Home Assistant Cloud for optimal performance. Works reliably in all network configurations.",
-        "remote_access_mode_basic_description": "Using public STUN servers. This may not work in complex network setups. Upgrade to Home Assistant Cloud for the best experience.",
-        "remote_access_upgrade_to_optimized": "Upgrade to Home Assistant Cloud",
+        "remote_access_mode_basic_description": "Using public STUN servers. This may not work in complex network setups. Upgrade to Home Assistant Link for the best experience.",
+        "remote_access_upgrade_to_optimized": "Upgrade to Home Assistant Link",
         "remote_access_status": "Remote Access Status",
         "remote_access_enabled": "Remote Access is enabled",
         "remote_access_disabled": "Remote Access is disabled",
@@ -378,28 +311,16 @@
         "remote_access_disabled_success": "Remote Access has been disabled",
         "remote_access_signaling_server_description": "Signalling server in the cloud, hosted by the Open Home Foundation.",
         "remote_access_protocol_basic": "WebRTC with public STUN servers (may not work in complex network setups).",
-        "remote_access_protocol_optimized": "WebRTC with optimised STUN\/TURN servers from Home Assistant Cloud (works in all network setups).",
+        "remote_access_protocol_optimized": "WebRTC with optimised STUN\/TURN servers from Home Assistant Link (works in all network setups).",
         "remote_access_encryption_description": "End-to-end encryption using DTLS-SRTP ensures your data remains private and secure.",
-        "frontend": "User Interface",
-        "players_count": "{0} player{1}",
-        "one_player": "1 player",
         "view_players": "View players",
         "players_total": "{count} total player | {count} total players",
         "api_docs": "API Documentation",
-        "no_group_providers": "You currently do not have any providers that support creating groups",
         "provider_codeowners": "This provider is contributed\/maintained by",
         "provider_credits": "Made possible by",
         "category": {
             "web_player": "Web Player"
         },
-        "onboarding_subtitle": "Let's get you started by connecting your music sources and audio devices.",
-        "onboarding_music_title": "Music",
-        "onboarding_music_desc": "Connect your streaming services like Spotify, Tidal, or your local music library.",
-        "onboarding_add_music": "Add Music",
-        "onboarding_player_title": "Players",
-        "onboarding_player_desc": "Connect your speakers and devices like Sonos, Chromecast, or AirPlay.",
-        "onboarding_add_player": "Add Players",
-        "onboarding_footer": "You can always add more providers later from this settings page.",
         "remote_access_qr_code": "QR Code",
         "remote_access_qr_code_description": "Scan with your phone camera to connect instantly.",
         "reset_to_defaults": "Reset to defaults",
@@ -410,8 +331,7 @@
         "provider_requires_attention": "This provider requires attention",
         "provider_requires_attention_detail": "One or more providers require attention. Please check the provider settings.",
         "reconfigure": "Reconfigure",
-        "fix_now": "Fix now",
-        "add_group_player_desc_sync": "Create a permanent SyncGroup with players that are sync-compatible. When you play to this Player Group, the member players will be automatically synchronised."
+        "fix_now": "Fix now"
     },
     "show_info": "Show info",
     "show_select_boxes": "Show selection boxes",
@@ -454,7 +374,6 @@
         "explicit": "Explicit",
         "filter_library": "Toggle in-library\/favourite filter",
         "library": "Toggle in-library\/favourite",
-        "linked": "This provideritem is linked to the current itemdetails",
         "refresh": "Refresh the items listing",
         "refresh_new_content": "New content is available, click to refresh the listing",
         "search": "Show\/hide search input",
@@ -491,7 +410,6 @@
     "check_item_on_provider": "Check {0} on {1}",
     "check_item_in_library": "Check {0} in the library",
     "media_details": "Media details",
-    "mapped_providers": "Provider details",
     "item_in_library": "This item is available in the library",
     "back": "Back",
     "recently_played": "Recently played",
@@ -505,8 +423,7 @@
     "create_playlist_on": "Create new playlist on {0}",
     "view": {
         "list": "List view",
-        "panel": "Thumbs view",
-        "panel_compact": "Compact thumbs view"
+        "panel": "Thumbs view"
     },
     "play_replace": "Play Now (clear queue)",
     "played": "Played",
@@ -607,8 +524,6 @@
         "setup_failed": "Setup failed. Please try again.",
         "setup_error": "An error occurred during setup",
         "profile": "Profile",
-        "account_settings": "Account settings",
-        "manage_your_profile_info": "Manage your profile information and settings",
         "change_password": "Change password",
         "update_your_password": "Update your account password",
         "old_password": "Current password",
@@ -670,7 +585,6 @@
         "change_role": "Change role",
         "avatar_url": "Avatar URL",
         "avatar_url_hint": "Enter URL to avatar image",
-        "change_avatar": "Change avatar",
         "profile_updated": "Profile updated successfully",
         "ingress_password_note": "When accessing Music Assistant outside of Home Assistant, you will need this password to sign in.",
         "copy_new_token_hint": "Copy your access token. It will not be shown again.",
@@ -678,12 +592,8 @@
         "token_copy_failed": "Failed to copy token to clipboard",
         "player_filter": "Player filter",
         "player_filter_hint": "Restrict this user to access only the selected players. Leave empty for full access to all players.",
-        "provider_filter": "Music provider filter",
-        "provider_filter_hint": "Restrict this user to access only the selected music providers. Leave empty for full access to all music providers.",
         "no_players_selected": "All players (no restrictions)",
-        "no_providers_selected": "All providers (no restrictions)",
         "select_players": "Select players",
-        "select_providers": "Select providers",
         "save_changes": "Save changes",
         "update_password": "Update password"
     },
@@ -745,7 +655,6 @@
     "remove_provider_mapping_confirm": "Are you sure you want to remove this provider mapping? This will unlink the item from the current item details. It may come back if you perform a rescan for all provider matches.",
     "map_provider_mapping": "Map this provider entry to the current item",
     "player_tip": {
-        "selected_player": "Selected player",
         "currently_playing": "Currently playing on",
         "click_to_change": "Click below to change output device"
     },

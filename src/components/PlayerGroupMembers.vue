@@ -10,57 +10,30 @@
         {{ section.translateLabel ? $t(section.label) : section.label }}
       </p>
       <div class="space-y-1">
-        <label
+        <PlayerGroupMemberRow
           v-for="candidate in section.players"
           :key="candidate.player_id"
-          :for="getCheckboxId(candidate)"
-          class="player-group-member flex min-h-9 items-center gap-2 rounded-md pr-2 transition-colors"
-          :class="{
-            'bg-primary/10': isGroupMember(candidate),
-            'hover:bg-accent/50 cursor-pointer': !isRequiredMember(candidate),
-            'cursor-not-allowed': isRequiredMember(candidate),
-          }"
-        >
-          <span
-            class="player-group-member-icon flex h-6 w-[30px] shrink-0 items-center justify-center"
-          >
-            <PlayerIcon
-              :icon="candidate.icon"
-              :size="18"
-              class="text-muted-foreground"
-              :class="{ 'opacity-50': candidate.powered === false }"
-            />
-          </span>
-          <span class="min-w-0 flex-1 truncate text-xs font-medium">
-            {{ candidate.name }}
-          </span>
-          <Checkbox
-            :id="getCheckboxId(candidate)"
-            :model-value="isGroupMember(candidate)"
-            :disabled="isRequiredMember(candidate)"
-            :aria-label="candidate.name"
-            class="border-muted-foreground/70 bg-background/70 size-5 border-2 shadow-sm"
-            @update:model-value="
-              updateGroupMember(candidate.player_id, $event === true)
-            "
-          />
-        </label>
+          :player="candidate"
+          :checkbox-id="getCheckboxId(candidate)"
+          :model-value="isGroupMember(candidate)"
+          :disabled="isRequiredMember(candidate)"
+          @update:model-value="updateGroupMember(candidate.player_id, $event)"
+        />
       </div>
     </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import PlayerIcon from "@/components/PlayerIcon.vue";
-import { Checkbox } from "@/components/ui/checkbox";
+import PlayerGroupMemberRow from "@/components/PlayerGroupMemberRow.vue";
 import { Separator } from "@/components/ui/separator";
-import type { PlayerGroupFilter } from "@/helpers/player_group";
-import { requestGroupPlaybackConfirmation } from "@/helpers/player_group_playback";
 import {
-  canBeGroupMember,
-  groupMemberPickerVisible,
-  isScreenPlayer,
-} from "@/helpers/players";
+  canAddGroupMember,
+  type PlayerGroupFilter,
+} from "@/helpers/player_group";
+import { requestGroupPlaybackConfirmation } from "@/helpers/player_group_playback";
+import { playerSectionOf, playerSections } from "@/helpers/player_sections";
+import { getPlayerDisplayName } from "@/helpers/players";
 import { api } from "@/plugins/api";
 import {
   type Player,
@@ -68,6 +41,13 @@ import {
   PlayerType,
 } from "@/plugins/api/interfaces";
 import { computed, onUnmounted, ref } from "vue";
+
+interface CandidateSection {
+  type: string;
+  label: string;
+  translateLabel: boolean;
+  players: Player[];
+}
 
 const props = withDefaults(
   defineProps<{
@@ -99,14 +79,8 @@ const candidates = computed(() => {
 
   for (const player of Object.values(api.players)) {
     if (
-      player.player_id === props.player.player_id ||
       playerIds.has(player.player_id) ||
-      !canGroupWithPlayer(player) ||
-      !player.available ||
-      !groupMemberPickerVisible(player) ||
-      !canBeGroupMember(player) ||
-      player.type === PlayerType.GROUP ||
-      (player.active_group && player.active_group !== props.player.player_id)
+      !canAddGroupMember(props.player, player)
     ) {
       continue;
     }
@@ -125,39 +99,24 @@ const candidateSections = computed(() => {
   const availableCandidates = props.groupHeading
     ? filteredCandidates.filter((player) => !isGroupMember(player))
     : filteredCandidates;
-  const sections = [
-    {
-      type: "players",
-      label: "players",
-      translateLabel: true,
-      players: availableCandidates.filter(
-        (player) => player.type !== PlayerType.LIGHT && !isScreenPlayer(player),
-      ),
-    },
-    {
-      type: "lights",
-      label: "lights",
-      translateLabel: true,
-      players: availableCandidates.filter(
-        (player) => player.type === PlayerType.LIGHT,
-      ),
-    },
-    {
-      type: "screens",
-      label: "screens",
-      translateLabel: true,
-      players: availableCandidates.filter((player) => isScreenPlayer(player)),
-    },
-  ];
+  const sections: CandidateSection[] = playerSections(
+    availableCandidates,
+    (player) => player.type,
+  ).map(({ key, label, items }) => ({
+    type: key,
+    label,
+    translateLabel: true,
+    players: items,
+  }));
   if (groupedPlayers.length > 0) {
     sections.unshift({
       type: "group",
-      label: props.groupHeading ?? props.player.name,
+      label: props.groupHeading ?? getPlayerDisplayName(props.player),
       translateLabel: false,
       players: groupedPlayers,
     });
   }
-  return sections.filter((section) => section.players.length > 0);
+  return sections;
 });
 
 function getCheckboxId(player: Player) {
@@ -184,26 +143,21 @@ function isRequiredMember(player: Player) {
   );
 }
 
-function canGroupWithPlayer(player: Player) {
-  return (
-    props.player.can_group_with.includes(player.player_id) ||
-    // Providers remain supported until the server always supplies player IDs.
-    props.player.can_group_with.includes(player.provider)
-  );
-}
-
 function matchesFilter(player: Player) {
-  if (props.filter === "all") return true;
-  if (props.filter === "lights") return player.type === PlayerType.LIGHT;
-  if (props.filter === "screens") return isScreenPlayer(player);
-  return player.type !== PlayerType.LIGHT && !isScreenPlayer(player);
+  return (
+    props.filter === "all" || playerSectionOf(player.type) === props.filter
+  );
 }
 
 function sortPlayers(players: Player[]) {
   return players.sort((left, right) =>
-    left.name.localeCompare(right.name, undefined, {
-      sensitivity: "base",
-    }),
+    getPlayerDisplayName(left).localeCompare(
+      getPlayerDisplayName(right),
+      undefined,
+      {
+        sensitivity: "base",
+      },
+    ),
   );
 }
 

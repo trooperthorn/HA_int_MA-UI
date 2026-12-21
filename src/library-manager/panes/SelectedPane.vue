@@ -138,6 +138,7 @@ import {
 } from "@/plugins/api/interfaces";
 import { eventbus } from "@/plugins/eventbus";
 import type { GridItem } from "../columns";
+import { toggleFavorite } from "../favorites";
 import { ensurePlayer } from "../playerGate";
 
 const props = withDefaults(
@@ -370,7 +371,7 @@ const actions = computed<PaneAction[]>(() => {
       icon: Heart,
       label: current.favorite ? t("favorites_remove") : t("favorites_add"),
       active: !!current.favorite,
-      run: () => api.toggleFavorite(current),
+      run: () => toggleFavorite(current),
     });
   }
   if (all.every((entry) => entry.media_type === MediaType.TRACK)) {

@@ -238,10 +238,10 @@ describe("SourceTree", () => {
     );
     delete prefs.value["libraryManager.librarySource"];
     delete prefs.value["libraryManager.tree"];
-    mocks.getLibraryTracks.mockImplementation(probe("tracks", 3, 5));
-    mocks.getLibraryArtists.mockImplementation(probe("artists", 3, 6));
-    mocks.getLibraryAlbums.mockImplementation(probe("albums", 3, 6));
-    mocks.getLibraryPlaylists.mockImplementation(probe("playlists", 3, 5));
+    mocks.getLibraryTracks.mockImplementation(probe("tracks", 3, 6));
+    mocks.getLibraryArtists.mockImplementation(probe("artists", 3, 7));
+    mocks.getLibraryAlbums.mockImplementation(probe("albums", 3, 7));
+    mocks.getLibraryPlaylists.mockImplementation(probe("playlists", 3, 6));
     mocks.browse.mockImplementation(async (path?: string) => {
       if (!path) {
         return [
@@ -641,15 +641,12 @@ describe("SourceTree", () => {
     await tree.trigger("keydown", { key: "ArrowDown" });
     await tree.trigger("keydown", { key: "ArrowDown" });
     await tree.trigger("keydown", { key: "Enter" });
-    const selected = wrapper.emitted("select")?.at(-1)?.[0] as Record<
-      string,
-      unknown
-    >;
+    const selected = wrapper.emitted("select")?.at(-1)?.[0];
     expect(selected).toMatchObject({
       node: "library.artists",
       mediaType: MediaType.TRACK,
       leadFacet: "artist",
     });
-    expect(selected.albumArtistsOnly).toBeUndefined();
+    expect(selected?.albumArtistsOnly).toBeUndefined();
   });
 });

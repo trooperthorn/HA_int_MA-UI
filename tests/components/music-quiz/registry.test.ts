@@ -1,3 +1,6 @@
+import HintTextDashboardAnswer from "@/components/music-quiz/answer-types/hint-text/HintTextDashboardAnswer.vue";
+import MultipleChoiceDashboardAnswer from "@/components/music-quiz/answer-types/multiple-choice/MultipleChoiceDashboardAnswer.vue";
+import MultipleChoiceDashboardReveal from "@/components/music-quiz/answer-types/multiple-choice/MultipleChoiceDashboardReveal.vue";
 import { MUSIC_QUIZ_ANSWER_TYPES } from "@/components/music-quiz/answer_types";
 import {
   DEFAULT_MUSIC_QUIZ_GAME_TYPE,
@@ -14,6 +17,9 @@ import type {
   MusicQuizGuessTheSongRound,
   MusicQuizTimelineHostState,
   MusicQuizTimelinePersonalizedState,
+  MusicQuizTitleRevealHostState,
+  MusicQuizTitleRevealPersonalizedState,
+  MusicQuizTitleRevealRound,
   MusicQuizTimelineRound,
   MusicQuizSupportedHostState,
   MusicQuizSupportedPersonalizedState,
@@ -44,7 +50,6 @@ vi.mock("@/plugins/i18n", () => ({
 
 vi.mock("@/helpers/utils", () => ({
   copyToClipboard: vi.fn(),
-  getAvatarImage: () => "",
   getImageThumbForItem: () => "",
   getMediaImageUrl: (url: string) => url,
 }));
@@ -74,6 +79,8 @@ const playerState = {
   answer_type: "multiple_choice",
   phase: "answering",
   name: "Quiz",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 5,
   suggestion_count: 2,
   answer_duration: 30,
@@ -93,6 +100,8 @@ const hostState = {
   answer_type: "multiple_choice",
   phase: "answering",
   name: "Quiz",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 5,
   suggestion_count: 2,
   answer_duration: 30,
@@ -103,6 +112,7 @@ const hostState = {
   sources: [],
   join_url: "https://example.test/join",
   rounds: [currentRound],
+  playback: { mode: "venue", venue_player_id: null, venue_player_name: null },
 } satisfies MusicQuizGuessTheSongHostState;
 
 const musicTimelineRound = {
@@ -130,6 +140,8 @@ const musicTimelinePlayerState = {
   answer_type: "timeline",
   phase: "answering",
   name: "Music Timeline",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 5,
   answer_duration: 30,
   artist_bonus_mode: "off",
@@ -150,6 +162,8 @@ const musicTimelineHostState = {
   answer_type: "timeline",
   phase: "answering",
   name: "Music Timeline",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 5,
   answer_duration: 30,
   artist_bonus_mode: "off",
@@ -161,6 +175,7 @@ const musicTimelineHostState = {
   sources: [],
   join_url: "https://example.test/join",
   rounds: [],
+  playback: { mode: "venue", venue_player_id: null, venue_player_name: null },
 } satisfies MusicQuizTimelineHostState;
 
 const triviaRound = {
@@ -182,6 +197,8 @@ const triviaPlayerState = {
   play_reveal_audio: true,
   phase: "answering",
   name: "Trivia",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 5,
   suggestion_count: 2,
   answer_duration: 30,
@@ -202,7 +219,56 @@ const triviaHostState = {
   sources: [],
   join_url: "https://example.test/join",
   rounds: [],
+  playback: { mode: "venue", venue_player_id: null, venue_player_name: null },
 } satisfies MusicQuizTriviaHostState;
+
+const titleRevealRound = {
+  question: null,
+  round_index: 0,
+  started_at: 1,
+  deadline: Date.now() / 1000 + 30,
+  auto_advance_at: null,
+  mask: ["H", null, null, " ", null, null, null, null],
+  revealed_count: 1,
+  hint_count: 4,
+  allowed_typos: 1,
+  artist_bonus: false,
+} satisfies MusicQuizTitleRevealRound;
+
+const titleRevealPlayerState = {
+  quiz_type: "title_reveal",
+  answer_type: "hint_text",
+  hint_speed: "normal",
+  typo_tolerance: "normal",
+  artist_bonus_mode: "off",
+  phase: "answering",
+  name: "Title Reveal",
+  include_similar_music: false,
+  auto_start_at: null,
+  round_count: 5,
+  answer_duration: 30,
+  mode: "venue",
+  players: [],
+  current_round: titleRevealRound,
+  you: {
+    name: "Player",
+    score: 0,
+    ready: false,
+    active_from_round: 0,
+    guesses: [],
+    attempts_left: 30,
+    solved: false,
+  },
+} satisfies MusicQuizTitleRevealPersonalizedState;
+
+const titleRevealHostState = {
+  ...titleRevealPlayerState,
+  created_at: 1,
+  sources: [],
+  join_url: "https://example.test/join",
+  rounds: [],
+  playback: { mode: "venue", venue_player_id: null, venue_player_name: null },
+} satisfies MusicQuizTitleRevealHostState;
 
 interface GameMountFixture {
   playerState: MusicQuizSupportedPersonalizedState;
@@ -226,6 +292,11 @@ const GAME_MOUNT_FIXTURES = {
     hostState: triviaHostState,
     currentRound: triviaRound,
   },
+  title_reveal: {
+    playerState: titleRevealPlayerState,
+    hostState: titleRevealHostState,
+    currentRound: titleRevealRound,
+  },
 } satisfies Record<MusicQuizType, GameMountFixture>;
 
 const ANSWER_MOUNT_FIXTURES = {
@@ -239,6 +310,11 @@ const ANSWER_MOUNT_FIXTURES = {
     hostState: musicTimelineHostState,
     currentRound: musicTimelineRound,
   },
+  hint_text: {
+    playerState: titleRevealPlayerState,
+    hostState: titleRevealHostState,
+    currentRound: titleRevealRound,
+  },
 } satisfies Record<MusicQuizAnswerType, GameMountFixture>;
 
 describe("Music Quiz registries", () => {
@@ -247,10 +323,12 @@ describe("Music Quiz registries", () => {
       "guess_the_song",
       "music_timeline",
       "trivia",
+      "title_reveal",
     ]);
     expect(MUSIC_QUIZ_ANSWER_TYPES.map((answer) => answer.id)).toEqual([
       "multiple_choice",
       "timeline",
+      "hint_text",
     ]);
     expect(new Set(MUSIC_QUIZ_GAME_TYPES.map((game) => game.id)).size).toBe(
       MUSIC_QUIZ_GAME_TYPES.length,
@@ -289,6 +367,7 @@ describe("Music Quiz registries", () => {
       guess_the_song: "multiple_choice",
       music_timeline: "timeline",
       trivia: "multiple_choice",
+      title_reveal: "hint_text",
     } satisfies MusicQuizGameAnswerTypeMap;
 
     expect(mapping).toEqual(expected);
@@ -306,11 +385,6 @@ describe("Music Quiz registries", () => {
         play_reveal_audio: false,
       }),
     ).toBe(false);
-    const legacyTriviaState = {
-      ...triviaPlayerState,
-      play_reveal_audio: undefined,
-    };
-    expect(supportsMusicQuizListenIn(trivia, legacyTriviaState)).toBe(false);
     expect(supportsMusicQuizListenIn(trivia)).toBe(false);
     expect(
       supportsMusicQuizListenIn(
@@ -345,6 +419,30 @@ describe("Music Quiz registries", () => {
     expect(trivia && isMusicQuizGameAvailable(trivia, ["trivia"])).toBe(true);
   });
 
+  it("gives each answer type its TV dashboard adapters", () => {
+    const adapters = Object.fromEntries(
+      MUSIC_QUIZ_ANSWER_TYPES.map(({ id, adapters }) => [
+        id,
+        {
+          dashboard: adapters.dashboard,
+          dashboardReveal: adapters.dashboardReveal,
+        },
+      ]),
+    );
+
+    expect(adapters).toEqual({
+      multiple_choice: {
+        dashboard: MultipleChoiceDashboardAnswer,
+        dashboardReveal: MultipleChoiceDashboardReveal,
+      },
+      timeline: { dashboard: undefined, dashboardReveal: undefined },
+      hint_text: {
+        dashboard: HintTextDashboardAnswer,
+        dashboardReveal: undefined,
+      },
+    });
+  });
+
   it("declares an answering prompt only where the game renders none itself", () => {
     const prompts = Object.fromEntries(
       MUSIC_QUIZ_GAME_TYPES.map((game) => [game.id, game.answeringPromptKey]),
@@ -354,6 +452,7 @@ describe("Music Quiz registries", () => {
       guess_the_song: "providers.music_quiz.name_that_track",
       music_timeline: undefined,
       trivia: undefined,
+      title_reveal: "providers.music_quiz.name_that_track",
     });
   });
 
@@ -368,12 +467,6 @@ describe("Music Quiz registries", () => {
           state: fixture.playerState,
           currentRound: fixture.currentRound,
           busy: false,
-        },
-      }),
-      shallowMount(game.adapters.hostPanel, {
-        props: {
-          state: fixture.hostState,
-          currentRound: fixture.currentRound,
         },
       }),
       shallowMount(game.adapters.host, {

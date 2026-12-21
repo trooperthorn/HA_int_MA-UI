@@ -61,7 +61,6 @@
     "playlist": "Lista odtwarzania",
     "playlist_tracks": "Ścieżki listy odtwarzania",
     "playlists": "Listy odtwarzania",
-    "provider_details": "Dane dostawcy",
     "queue": "Kolejka",
     "queue_clear": "Wyczyść kolejkę",
     "queue_delete": "Usuń element",
@@ -79,29 +78,14 @@
     "search": "Szukaj",
     "settings": {
         "add_new": "Dodaj nowe",
-        "add_provider": "Dodaj nowego dostawcę",
-        "advanced_settings": "Ustawienia zaawansowane",
-        "check_docs": "Sprawdź dokumentację",
-        "config_player": "Konfiguruj odtwarzacz: {0}",
-        "configure": "Konfiguruj",
         "delete": "Usuń",
         "disable": "Wyłącz",
         "documentation": "Dokumentacja",
         "enable": "Włącz",
         "enable_player": "Włącz ten odtwarzacz",
-        "enable_provider": "Włącz tego dostawcę",
-        "enabled": "Dostępny",
         "invalid_input": "Wprowadzone dane są nieprawidłowe",
         "metadataproviders": "Dostawcy metadanych",
-        "musicproviders": "Dostawcy muzyki",
-        "need_help_setup_provider": "Potrzebujesz pomocy w konfiguracji tego dostawcy?",
-        "no_providers": "Nie skonfigurowano dostawców muzyki",
-        "no_providers_detail": "Zacznij od wprowadzenia swoich dostawców muzyki poniżej",
-        "not_loaded": "Dostawca nie jest jeszcze załadowany",
-        "player_address": "Adres",
         "player_disabled": "Odtwarzacz jest niedostępny",
-        "player_id": "Identyfikator odtwarzacza",
-        "player_model": "Model",
         "player_name": "Nazwa własna odtwarzacza",
         "player_not_available": "Ten odtwarzacz nie jest (jeszcze) dostępny",
         "player_provider": "Dostawca",
@@ -109,18 +93,14 @@
         "player_type_label": "Typ odtwarzacza",
         "playerproviders": "Dostawcy odtwarzaczy",
         "players": "Odtwarzacze",
-        "pluginproviders": "Dostawcy wtyczek",
         "provider_disabled": "Dostawca jest wyłączony",
         "provider_name": "Nazwa własna dostawcy",
-        "providers": "Dostawcy",
         "reload": "Odśwież",
         "save": "Zapisz",
         "settings": "Ustawienia",
         "sync": "Synchronizuj teraz",
         "sync_running": "Ten dostawca jest teraz synchronizowany",
-        "core_modules": "Główne moduły",
         "server_info": "Informacje o serwerze",
-        "server_id": "Identyfikator serwera",
         "server_version": "Wersja serwera",
         "server_as_addon": "Dodatek do Home Assistanta",
         "artists_in_library": "Wykonawcy w bibliotece",
@@ -129,12 +109,9 @@
         "playlists_in_library": "Playlisty w bibliotece",
         "radio_in_library": "Radio w bibliotece",
         "download_log": "Pobierz plik logów",
-        "edit_group_members": "Edytuj członków grupy",
-        "add_new_provider_button": "Dodaj dostawcę {0}",
         "add_group_player": "Dodaj grupę odtwarzaczy",
         "group_members": "Członkowie grupy",
         "default": "domyślnie",
-        "provider_depends_on_confirm": "Zanim będziesz mógł skonfigurować {0}, musisz skonfigurować dostawcę {1}. Czy chcesz to zrobić teraz?",
         "theme": {
             "label": "Motyw",
             "options": {
@@ -176,23 +153,13 @@
                 "bg_BG": "Bułgarski"
             }
         },
-        "no_music_providers": "Nie skonfigurowano żadnych dostawców muzyki",
-        "no_music_providers_detail": "Rozpocznij korzystanie z Music Assistant, dodając swoich dostawców muzyki.",
-        "no_player_providers": "Nie skonfigurowano żadnych dostawców odtwarzaczy",
-        "no_player_providers_detail": "Skonfiguruj dostawców odtwarzaczy, aby wybrać urządzenia, na których Music Assistant może odtwarzać Twoją muzykę.",
-        "dynamic_members": {
-            "label": "Członkowie grupy dynamicznej",
-            "description": "Pozwól członkom dynamicznie (tymczasowo) dołączać do grupy\/opuszczać ją, dzięki czemu grupa zachowuje się mniej więcej tak samo jak ręczne synchronizowanie odtwarzaczy, z tą główną różnicą, że odtwarzacz grupowy będzie przechowywał kolejkę."
-        },
         "dsp": {
-            "configure_on": "Konfigurowanie DSP na: {name}",
             "disabled_message": "DSP jest obecnie wyłączony. Włącz go za pomocą przełącznika powyżej",
             "input": "Wejście",
             "output": "Wyjście",
             "filter": {
                 "add": "Dodaj filtr",
-                "type": "Typ filtra",
-                "new": "Nowy {type}"
+                "type": "Typ filtra"
             },
             "move_up": "Przesuń w górę",
             "move_down": "Przesuń w dół",
@@ -254,22 +221,6 @@
                 "remove_confirm": "Czy na pewno chcesz usunąć to ustawienie DSP?"
             }
         },
-        "dsp_note_multi_device_group": {
-            "label": "Możesz skonfigurować DSP dla każdego odtwarzacza indywidualnie."
-        },
-        "dsp_note_multi_device_group_unsupported": {
-            "label": "Ten typ grupy nie obsługuje DSP podczas odtwarzania na wielu urządzeniach."
-        },
-        "add_group_player_desc_universal": "Tworząc uniwersalną grupę odtwarzaczy, możesz zgrupować odtwarzacze z różnych dostawców\/ekosystemów. \nSpowoduje to dystrybucję tego samego dźwięku do wszystkich odtwarzaczy w grupie (ale nie w synchronizacji).",
-        "edit_provider": "Edytuj dostawcę: {0}",
-        "metadata": "Metadane",
-        "metadataprovider": "Dostawca metadanych",
-        "music": "Muzyka",
-        "musicprovider": "Dostawca muzyki",
-        "player": "Odtwarzacz",
-        "playerprovider": "Dostawca odtwarzacza",
-        "plugin": "Wtyczka",
-        "pluginprovider": "Dostawca wtyczki",
         "providers_total": "{0} łącznie dostawców{1}",
         "stage": {
             "label": "Etap",
@@ -286,11 +237,7 @@
             "label": "Wymuś układ mobilny",
             "description": "Wymuś układ mobilny (z menu nawigacyjnym na dole), nawet na większych ekranach."
         },
-        "providers_description": "Zarządzaj źródłami muzyki, dostawcami odtwarzaczy i wtyczkami",
         "players_description": "Konfiguruj i zarządzaj urządzeniami wyjścia audio",
-        "frontend_description": "Dostosuj motyw i wygląd interfejsu użytkownika",
-        "provider_type": "Typ",
-        "onboarding_title": "Witamy w Music Assistant!",
         "profile_description": "Zarządzaj ustawieniami i preferencjami swojego konta",
         "users": "Użytkownicy",
         "users_description": "Zarządzaj kontami użytkowników, rolami i uprawnieniami",
@@ -307,55 +254,41 @@
         "bug_reports": "Zgłaszanie błędów",
         "discussion_forums": "Fora dyskusyjne",
         "license": "Licencja",
-        "open_home_foundation": "Open Home Foundation",
         "proud_part_of": "Dumna część",
         "core_module": {
             "cache": {
-                "name": "Pamięć podręczna",
-                "description": "Konfiguracja modułu podstawowego, który obsługuje buforowanie danych w całej aplikacji"
+                "name": "Pamięć podręczna"
             },
             "metadata": {
-                "name": "Metadane",
-                "description": "Konfiguracja podstawowego modułu zarządzania metadanymi"
+                "name": "Metadane"
             },
             "music": {
-                "name": "Muzyka",
-                "description": "Konfiguracja podstawowego modułu zarządzania muzyką (biblioteką)"
+                "name": "Muzyka"
             },
             "players": {
-                "name": "Odtwarzacze",
-                "description": "Konfiguracja głównego modułu zarządzania odtwarzacza"
+                "name": "Odtwarzacze"
             },
             "player_queues": {
-                "name": "Kolejki odtwarzacza",
-                "description": "Konfiguracja podstawowego modułu zarządzania kolejką odtwarzacza"
-            },
-            "remote_access": {
-                "name": "Dostęp zdalny",
-                "description": "Umożliwia zdalny dostęp do serwera Music Assistant"
+                "name": "Kolejki odtwarzacza"
             },
             "streams": {
-                "name": "Strumienie",
-                "description": "Konfiguracja silnika strumieniowania i przetwarzania dźwięku"
+                "name": "Strumienie"
             },
             "webserver": {
-                "name": "Serwer WWW",
-                "description": "Konfiguracja serwera WWW i interfejsu API"
+                "name": "Serwer WWW"
             }
         },
         "remote_access": "Dostęp zdalny",
         "remote_access_description": "Bezpiecznie uzyskuj dostęp do Music Assistant z dowolnego miejsca",
-        "remote_access_title": "Bezpieczny dostęp zdalny",
         "remote_access_explanation_intro": "Zdalny dostęp umożliwia bezpieczne połączenie z serwerem Music Assistant z dowolnego miejsca na świecie.",
-        "remote_access_explanation_ha_cloud": "Aby uzyskać najlepsze wrażenia i niezawodność, wymagana jest subskrypcja Home Assistant Cloud.",
+        "remote_access_explanation_ha_cloud": "Aby uzyskać najlepsze wrażenia i niezawodność, wymagana jest subskrypcja Home Assistant Link.",
         "remote_access_feature_webrtc": "Oparte na technologii WebRTC dla połączeń peer-to-peer",
         "remote_access_feature_encrypted": "Szyfrowanie end-to-end - Twoje dane pozostają prywatne",
         "remote_access_feature_no_port_forwarding": "Nie wymaga przekierowywania portów ani VPN",
-        "remote_access_mode_optimized": "Tryb zoptymalizowany (HA Cloud)",
+        "remote_access_mode_optimized": "Tryb zoptymalizowany (HA Link)",
         "remote_access_mode_basic": "Uruchamianie w trybie podstawowym",
-        "remote_access_mode_optimized_description": "Używanie serwerów STUN\/TURN z Home Assistant Cloud dla optymalnej wydajności. Działa niezawodnie we wszystkich konfiguracjach sieciowych.",
-        "remote_access_mode_basic_description": "Używanie publicznych serwerów STUN. Może nie działać w złożonych konfiguracjach sieci. Przejdź na Home Assistant Cloud, aby uzyskać najlepsze wrażenia.",
-        "remote_access_upgrade_to_optimized": "Przejdź na Home Assistant Cloud",
+        "remote_access_mode_basic_description": "Używanie publicznych serwerów STUN. Może nie działać w złożonych konfiguracjach sieci. Przejdź na Home Assistant Link, aby uzyskać najlepsze wrażenia.",
+        "remote_access_upgrade_to_optimized": "Przejdź na Home Assistant Link",
         "remote_access_status": "Status zdalnego dostępu",
         "remote_access_enabled": "Dostęp zdalny jest włączony",
         "remote_access_disabled": "Dostęp zdalny jest wyłączony",
@@ -381,15 +314,11 @@
         "remote_access_disabled_success": "Dostęp zdalny wyłączony",
         "remote_access_signaling_server_description": "Serwer sygnalizacyjny w chmurze, hostowany przez Open Home Foundation.",
         "remote_access_protocol_basic": "WebRTC z publicznymi serwerami STUN (może nie działać w złożonych konfiguracjach sieci).",
-        "remote_access_protocol_optimized": "WebRTC ze zoptymalizowanymi serwerami STUN\/TURN od Home Assistant Cloud (działa we wszystkich konfiguracjach sieci).",
+        "remote_access_protocol_optimized": "WebRTC ze zoptymalizowanymi serwerami STUN\/TURN od Home Assistant Link (działa we wszystkich konfiguracjach sieci).",
         "remote_access_encryption_description": "Szyfrowanie end-to-end przy użyciu DTLS-SRTP zapewnia prywatność i bezpieczeństwo danych.",
-        "frontend": "Interfejs użytkownika",
-        "players_count": "{0} odtwarzacz{1}",
-        "one_player": "1 odtwarzacz",
         "view_players": "Pokaż odtwarzacze",
         "players_total": "{0} łącznie odtwarzaczy{1}",
         "api_docs": "Dokumentacja API",
-        "no_group_providers": "Obecnie nie masz żadnych dostawców obsługujących tworzenie grup",
         "provider_codeowners": "Ten dostawca jest współtworzony\/obsługiwany przez",
         "provider_credits": "Możliwe dzięki",
         "category": {
@@ -400,14 +329,6 @@
             "display_settings": "Wyświetlacz",
             "dsp": "DSP"
         },
-        "onboarding_subtitle": "Zacznijmy od podłączenia źródeł muzyki i urządzeń audio.",
-        "onboarding_music_title": "Muzyka",
-        "onboarding_music_desc": "Podłącz swoje usługi streamingowe, takie jak Spotify, Tidal lub lokalną bibliotekę muzyczną.",
-        "onboarding_add_music": "Dodaj muzykę",
-        "onboarding_player_title": "Odtwarzacze",
-        "onboarding_player_desc": "Podłącz głośniki i urządzenia, takie jak Sonos, Chromecast lub AirPlay.",
-        "onboarding_add_player": "Dodaj odtwarzacze",
-        "onboarding_footer": "Później możesz dodać kolejnych dostawców na tej stronie ustawień.",
         "remote_access_qr_code": "Kod QR",
         "remote_access_qr_code_description": "Skanuj za pomocą aparatu w telefonie, aby natychmiast nawiązać połączenie.",
         "reset_to_defaults": "Przywróć ustawienia domyślne",
@@ -428,7 +349,6 @@
             "description": "Zezwól na sterowanie odtwarzaniem za pomocą wbudowanych w przeglądarkę elementów sterujących multimediami (np. klawiszy multimedialnych na klawiaturze)."
         },
         "settings_saved": "Ustawienia zostały pomyślnie zapisane",
-        "protocol_disabled_message": "Włącz ten protokół, aby skonfigurować jego ustawienia",
         "protocol_no_settings": "Ten protokół wyjściowy nie wymaga żadnej dodatkowej konfiguracji",
         "protocol_no_settings_with_advanced": "Brak widocznych ustawień. Włącz ustawienia zaawansowane, aby zobaczyć więcej opcji konfiguracji.",
         "show_advanced_settings": "Pokaż ustawienia zaawansowane",
@@ -441,7 +361,6 @@
                 "right": "Prawa"
             }
         },
-        "add_group_player_desc_sync": "Utwórz stałą grupę synchronizacyjną z odtwarzaczami kompatybilnymi z synchronizacją. Gdy odtwarzasz w tej grupie, odtwarzacze w niej uczestniczące zostaną automatycznie zsynchronizowane.",
         "genre_management": "Zarządzanie Gatunkiem",
         "genre_management_description": "Zarządzaj domyślnymi gatunkami i przywracaj domyślne ustawienia gatunków",
         "restore_missing_defaults": "Przywróć brakujące ustawienia domyślne",
@@ -455,21 +374,6 @@
         "restore_all_present": "Wszystkie domyślne gatunki są już obecne.",
         "full_restore_success": "Pełne przywracanie ukończone. Przywrócono {0} domyślnych gatunków.",
         "genre_statistics": "Administracja Biblioteki Gatunków",
-        "total_genres": "Łączna liczba Gatunków",
-        "view_all_genres": "Zobacz wszystkie Gatunki",
-        "background_scanner": "Skaner w tle",
-        "background_scanner_description": "Automatycznie przypisuje utwory, albumy i artystów do gatunków.",
-        "scanner_status": "Status skanera",
-        "scanner_running": "Działanie...",
-        "scanner_idle": "Bezczynny",
-        "last_scan": "Ostatnie skanowanie",
-        "last_scan_mapped": "Zmapowane elementy (ostatnie skanowanie)",
-        "scan_now": "Skanuj teraz",
-        "scan_triggered": "Skanowanie gatunków rozpoczęło się pomyślnie.",
-        "scan_already_running": "Skanowanie gatunków jest już w toku.",
-        "scan_never": "Nigdy",
-        "scanner_status_failed": "Nie udało się pobrać statusu skanera",
-        "scan_trigger_failed": "Nie udało się uruchomić skanowania gatunków",
         "restore_defaults_failed": "Nie udało się przywrócić domyślnych ustawień gatunków",
         "full_restore_failed": "Nie udało się wykonać pełnego przywrócenia gatunków",
         "error_loading_genres": "Błąd ładowania gatunków",
@@ -478,41 +382,15 @@
         "add_player_provider": "Dodaj dostawcę odtwarzacza",
         "add_metadata_provider": "Dodaj dostawcę metadanych",
         "music_sources": "Źródła muzyki",
-        "music_providers_description": "Zarządzaj usługami strumieniowego przesyłania muzyki i lokalnymi bibliotekami",
         "player_providers_description": "Skonfiguruj dostawców dla swoich urządzeń wyjściowych audio",
-        "metadata_providers_description": "Zarządzaj dostawcami metadanych dla grafik i dodatkowych informacji",
         "plugin_providers_description": "Zarządzaj wtyczkami rozszerzającymi funkcjonalność Music Assistant",
         "restore_genres": "Przywróć gatunki",
-        "scan_ago": "{0} temu",
         "genre_statistics_description": "Przeglądaj i filtruj wszystkie gatunki w swojej bibliotece. Gatunki można globalnie wykluczać i przywracać.",
-        "excluded_genres": "Wykluczone gatunki",
-        "excluded_genres_description": "Gatunki wymienione w tym miejscu są globalnie wykluczone z Twojej biblioteki i nie pojawią się w żadnym widoku.",
         "genre_table_rows_per_page": "Wierszy na stronę",
-        "genre_table_page_info": "{0}–{1} z {2}",
         "missing_players_hint": "Brakuje odtwarzaczy? {0}",
         "add_player_providers": "Dodaj więcej dostawców odtwarzaczy",
         "add_audio_analysis_provider": "Dodaj dostawcę analizy dźwięku",
         "audio_analysis_providers": "Analiza dźwięku",
-        "audio_analysis_providers_description": "Zarządzaj dostawcami analizującymi Twój dźwięk",
-        "audio_analysis": "Analiza dźwięku",
-        "sendspin_static_delay": {
-            "label": "Statyczne opóźnienie odtwarzania (ms)",
-            "description": "Przesunięcie w milisekundach, aby utrzymać synchronizację tego odtwarzacza z innymi odtwarzaczami. Zwiększ, jeśli dźwięk odtwarza się zbyt późno, na przykład w celu skompensowania opóźnienia wzmacniacza, głośników aktywnych lub systemu operacyjnego."
-        },
-        "audio_analysis_coverage": {
-            "title": "Zakres analizy dźwięku",
-            "col_provider": "Dostawca",
-            "col_coverage": "Pokrycie",
-            "col_version": "Wersja",
-            "unavailable": "niedostępne",
-            "none": "—"
-        },
-        "audio_analysis_description": "Śledź zasięg analizy audio u swoich dostawców",
-        "audio_analysis_concurrency": {
-            "title": "Współbieżność analizy w tle",
-            "description": "Kontroluj liczbę ścieżek analizowanych jednocześnie podczas nocnego skanowania w tle. To ustawienie znajduje się w konfiguracji głównej strumieni.",
-            "open_settings": "Otwórz ustawienia Strumieni"
-        },
         "provider_status_auth_required": "Wymagane uwierzytelnienie",
         "provider_status_incompatible": "Nieobsługiwane w tym systemie",
         "provider_status_error": "Konfiguracja nie powiodła się",
@@ -526,7 +404,6 @@
         "provider_removed": "Dostawca usunięty",
         "queue_settings": "Ustawienia kolejki",
         "audio_analysis_failures": {
-            "title": "Awarie Analizy Audio",
             "description": "Ścieżki, które nie przeszły analizy, są pomijane podczas przyszłych skanowań. Usuń wpis, aby usunąć błąd i umożliwić ponowną analizę.",
             "col_item": "Pozycja",
             "col_reason": "Powód",
@@ -537,7 +414,6 @@
             "retry_in": "Ponowne próby w {0}",
             "none": "Nie odnotowano błędów analizy.",
             "count": "{0} awarii",
-            "delete": "Usuń awarię (wymuś ponowne uruchomienie)",
             "clear_all": "Wyczyść wszystko",
             "clear_all_confirm": "Usunąć wszystkie awarie?",
             "clear_all_description": "Spowoduje to usunięcie wszystkie {0} zarejestrowane awarie, dzięki czemu ścieżki audio zostaną przeanalizowane ponownie podczas następnego skanowania.",
@@ -550,9 +426,7 @@
         "queue_global_settings_link": "Otwórz globalne ustawienia kolejki",
         "protocol_provider_unavailable": "Dostawca tego protokołu wyjściowego jest obecnie niedostępny.",
         "protocol_multi_info": "Ten odtwarzacz obsługuje wiele protokołów wyjściowych. Music Assistant łączy je automatycznie, dzięki czemu działają jak jeden odtwarzacz — włącz te, których chcesz używać.",
-        "protocol_enable_label": "Włącz protokoły wyjściowe",
-        "protocol_configure_title": "Skonfiguruj {name}",
-        "protocol_configure_label": "Konfiguruj protokoły wyjściowe"
+        "protocol_configure_title": "Skonfiguruj {name}"
     },
     "show_info": "Pokaż informacje",
     "show_select_boxes": "Pokaż pola wyboru",
@@ -596,7 +470,6 @@
         "explicit": "Dokładny",
         "filter_library": "Przełącz filtr Ulubione\/Biblioteczne",
         "library": "Przełącz Ulubione\/Biblioteczne",
-        "linked": "Ten dostawca jest połączony z aktualnymi szczegółami elementu",
         "refresh": "Odśwież listę",
         "refresh_new_content": "Nowe zawartość jest dostępna. Kliknij, aby odświeżyć listę",
         "search": "Pokaż\/ukryj dane wyszukiwania",
@@ -644,7 +517,6 @@
         "toggle_subplayers": "Przełącz pod-odtwarzacze",
         "restore_genre": "Przywróć gatunek",
         "remove_rule": "Usuń regułę",
-        "change_avatar": "Zmień awatar",
         "revoke_session": "Unieważnij sesję",
         "revoke_token": "Unieważnij token",
         "user_options": "Opcje użytkownika",
@@ -668,7 +540,6 @@
     "check_item_on_provider": "Sprawdź {0} w {1}",
     "check_item_in_library": "Sprawdź {0} w bibliotece",
     "media_details": "Szczegóły mediów",
-    "mapped_providers": "Szczegóły dostawcy",
     "item_in_library": "Element dostępny w bibliotece",
     "back": "Powrót",
     "recently_played": "Ostatnio odtwarzane",
@@ -683,7 +554,6 @@
     "view": {
         "list": "Widok listy",
         "panel": "Widok panelu",
-        "panel_compact": "Kompaktowy widok miniatur",
         "discovery": "Wykrywanie"
     },
     "play_replace": "Odtwarzaj teraz (wyczyść kolejkę)",
@@ -786,8 +656,6 @@
         "setup_failed": "Konfiguracja nie powiodła się. Spróbuj ponownie.",
         "setup_error": "Wystąpił błąd podczas konfiguracji",
         "profile": "Profil",
-        "account_settings": "Ustawienia konta",
-        "manage_your_profile_info": "Zarządzaj informacjami i ustawieniami swojego profilu",
         "change_password": "Zmień hasło",
         "update_your_password": "Zaktualizuj hasło do swojego konta",
         "old_password": "Aktualne hasło",
@@ -849,7 +717,6 @@
         "change_role": "Zmień rolę",
         "avatar_url": "Adres URL awatara",
         "avatar_url_hint": "Wprowadź adres URL obrazu awatara",
-        "change_avatar": "Zmień awatar",
         "profile_updated": "Profil zaktualizowany pomyślnie",
         "ingress_password_note": "Aby uzyskać dostęp do Music Assistant poza aplikacją Home Assistant, będziesz potrzebować tego hasła, aby się zalogować.",
         "copy_new_token_hint": "Skopiuj swój token dostępu. Nie będzie on już widoczny.",
@@ -857,12 +724,8 @@
         "token_copy_failed": "Nie udało się skopiować tokenu do schowka",
         "player_filter": "Filtr odtwarzacza",
         "player_filter_hint": "Ogranicz dostęp tego użytkownika tylko do wybranych odtwarzaczy. Pozostaw puste, aby uzyskać pełny dostęp do wszystkich odtwarzaczy.",
-        "provider_filter": "Filtr dostawcy muzyki",
-        "provider_filter_hint": "Ogranicz tego użytkownika do dostępu tylko do wybranych dostawców muzyki. Pozostaw puste, aby uzyskać pełny dostęp do wszystkich dostawców muzyki.",
         "no_players_selected": "Wszystkie odtwarzacze (bez ograniczeń)",
-        "no_providers_selected": "Wszyscy dostawcy (bez ograniczeń)",
         "select_players": "Wybierz odtwarzacze",
-        "select_providers": "Wybierz dostawców",
         "save_changes": "Zapisz zmiany",
         "update_password": "Zaktualizuj hasło",
         "guest_role": "Gość"
@@ -925,7 +788,6 @@
     "remove_provider_mapping_confirm": "Czy na pewno chcesz usunąć mapowanie dostawcy? Spowoduje to odłączenie pozycji od bieżących szczegółów pozycji. Może powrócić, jeśli wykonasz ponowne skanowanie dla wszystkich dopasowań dostawcy.",
     "map_provider_mapping": "Mapuj dostawcę do tego elementu",
     "player_tip": {
-        "selected_player": "Wybrany odtwarzacz",
         "currently_playing": "Obecnie odtwarzane na",
         "click_to_change": "Kliknij poniżej, aby zmienić urządzenie wyjściowe"
     },
@@ -937,7 +799,6 @@
     "narrators": "Narratorzy",
     "queue_move_end": "Przenieś na koniec",
     "discover": "Odkrywaj",
-    "save_queue_as_playlist": "Zapisz kolejkę jako listę odtwarzania",
     "playlist_created": "Utworzono listę odtwarzania",
     "open_playlist": "Otwórz listę odtwarzania",
     "add": "Dodaj",
@@ -979,9 +840,7 @@
         "stopped": "Serwer został zatrzymany"
     },
     "player_options": {
-        "open": "Otwórz opcje odtwarzacza",
-        "settable": "Możliwe do ustawienia opcje odtwarzacza dla odtwarzacza {0}",
-        "read_only": "Opcje tylko do odczytu odtwarzacza dla odtwarzacza {0}"
+        "open": "Otwórz opcje odtwarzacza"
     },
     "select_sound_mode": "Wybierz tryb dźwięku",
     "refresh": "Odśwież",
@@ -1310,10 +1169,6 @@
     "show_audio_chain_details": "Pokaż szczegóły łańcucha audio",
     "show_less": "Pokaż mniej",
     "show_more": "Pokaż więcej",
-    "autoplay_on_title": "Autoodtwarzanie jest włączone",
-    "autoplay_on_desc": "Po odtworzeniu wybranego utworu funkcja Autoodtwarzanie kontynuuje odtwarzanie muzyki, automatycznie dodając kolejne treści na podstawie Twoich preferencji.",
-    "autoplay_off_title": "Autoodtwarzanie jest wyłączone",
-    "autoplay_off_desc": "Twoja muzyka zostanie zatrzymana po zakończeniu kolejki. Włącz Autoodtwarzanie, aby automatycznie kontynuować odtwarzanie, dodając więcej treści zgodnie z Twoimi preferencjami.",
     "open_player_settings": "Otwórz ustawienia odtwarzacza",
     "sleep_timer": "Timer snu",
     "sleep_timer_active": "Timer snu {0}",
@@ -1333,11 +1188,8 @@
     "goto_playlist_radio": "Przejdź do Radia Playlisty",
     "goto_radio": "Przejdź do Radia",
     "goto_track_radio": "Przejdź do Radia Utworu",
-    "autoplay_dynamic_title": "Autoodtwarzanie jest aktywne",
-    "autoplay_dynamic_lead": "Kolejka jest wypełniana dynamicznie na podstawie dokonanego wyboru:",
-    "autoplay_dynamic_desc": "Kolejka jest wypełniana dynamicznie na podstawie dokonanego wyboru.",
-    "autoplay_on_desc_sources": "Twoja kolejka odtwarza {0}. Po jej zakończeniu funkcja autoodtwarzania kontynuuje odtwarzanie muzyki, dodając kolejne utwory zgodnie z Twoimi preferencjami.",
-    "autoplay_off_desc_sources": "Twoja kolejka odtwarza utwór {0} i zakończy się po jego zakończeniu. Włącz funkcję automatycznego odtwarzania, aby muzyka była odtwarzana automatycznie z większą ilością treści.",
     "shuffle_dynamic_active": "Funkcja inteligentnego losowania (Smart shuffle) jest aktywna, ponieważ kolejka jest odtwarzana w trybie dynamicznym.",
-    "repeat_dynamic_unavailable": "Funkcja powtarzania nie jest dostępna, gdy kolejka jest odtwarzana w trybie dynamicznym."
+    "repeat_dynamic_unavailable": "Funkcja powtarzania nie jest dostępna, gdy kolejka jest odtwarzana w trybie dynamicznym.",
+    "crossfade_unavailable": "Funkcja płynnego przejścia wymaga metody odtwarzania „Continuous stream” na tym odtwarzaczu. Zmień ją w ustawieniach odtwarzacza.",
+    "crossfade_unavailable_group": "Funkcja płynnego przejścia wymaga metody odtwarzania „Continuous stream” na odtwarzaczu, który prowadzi tę grupę. Zmień ją w ustawieniach tego odtwarzacza."
 }

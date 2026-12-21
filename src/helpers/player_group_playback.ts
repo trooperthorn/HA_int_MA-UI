@@ -1,3 +1,4 @@
+import { getPlayerDisplayName, isBuiltinPlayer } from "@/helpers/players";
 import api from "@/plugins/api";
 import { resolvePlayerQueue } from "@/plugins/api/helpers";
 import {
@@ -22,7 +23,8 @@ export function requestGroupPlaybackConfirmation(
 
   eventbus.emit("playerGroupPlaybackDialog", {
     change,
-    playerName: player.name,
+    playerName: getPlayerDisplayName(player),
+    isThisDevice: isBuiltinPlayer(player),
     onKeepPlaying: () => keepPlaying(player.player_id, onKeepPlaying),
     onStopAndUngroup: () =>
       stopAndUngroup(player.player_id, change === "power_off"),
@@ -85,7 +87,11 @@ function followPlaybackTransfer(
   previousLeaderId: string,
   memberIds: string[],
 ): () => void {
-  if (store.activePlayerId !== previousLeaderId) return () => undefined;
+  const transferredItemId = resolvePlayerQueue(api.players[previousLeaderId])
+    ?.current_item?.queue_item_id;
+  if (store.activePlayerId !== previousLeaderId || !transferredItemId) {
+    return () => undefined;
+  }
 
   let unsubscribe: (() => void) | undefined;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -106,10 +112,9 @@ function followPlaybackTransfer(
       .map((playerId) => api.players[playerId])
       .find((player) => {
         if (!player || player.synced_to !== null) return false;
-        const queue = resolvePlayerQueue(player);
         return (
-          queue?.queue_id === player.player_id &&
-          queue.state !== PlaybackState.IDLE
+          api.queues[player.player_id]?.current_item?.queue_item_id ===
+          transferredItemId
         );
       });
     if (!newLeader) return;

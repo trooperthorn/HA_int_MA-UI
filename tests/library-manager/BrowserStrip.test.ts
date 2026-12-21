@@ -121,7 +121,7 @@ describe("BrowserStrip", () => {
     mocks.filters.length = 0;
     mocks.storedFacets = null;
     mocks.getLibraryPlaylists.mockImplementation(async (...args: unknown[]) =>
-      mocks.playlistSources.includes(args[5] as string)
+      mocks.playlistSources.includes(args[6] as string)
         ? [{ item_id: "p1", provider: "spotify--1", name: "Mix" }]
         : [],
     );

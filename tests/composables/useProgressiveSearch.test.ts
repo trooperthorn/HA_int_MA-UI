@@ -10,6 +10,7 @@ import { effectScope, nextTick, ref, type EffectScope } from "vue";
 import type { MusicAssistantApi } from "@/plugins/api";
 import { track } from "../fixtures/track";
 import { genre } from "../fixtures/genre";
+import { providerMapping } from "../fixtures/providerMapping";
 
 const { mockSearch, mockGetLibraryGenres, mockProviders, mockManifests } =
   vi.hoisted(() => {
@@ -21,14 +22,15 @@ const { mockSearch, mockGetLibraryGenres, mockProviders, mockManifests } =
     };
   });
 
-vi.mock("@/plugins/api", () => ({
-  api: {
+vi.mock("@/plugins/api", () => {
+  const api = {
     providers: mockProviders,
     providerManifests: mockManifests,
     search: mockSearch,
     getLibraryGenres: mockGetLibraryGenres,
-  },
-}));
+  };
+  return { api, default: api };
+});
 
 import {
   LIBRARY_SEARCH_TARGET,
@@ -61,6 +63,26 @@ const trackFixture = (
     item_id: itemId,
     provider,
     name,
+  });
+
+// a track mapped to the given spotify item id
+const spotifyMappedTrack = (
+  itemId: string,
+  name: string,
+  provider: string,
+  spotifyItemId: string,
+): Track =>
+  track({
+    item_id: itemId,
+    provider,
+    name,
+    provider_mappings: [
+      providerMapping({
+        item_id: spotifyItemId,
+        provider_domain: "spotify",
+        provider_instance: "spotify-a",
+      }),
+    ],
   });
 
 const genreFixture = (itemId: string, name: string): Genre =>
@@ -169,6 +191,84 @@ describe("useProgressiveSearch", () => {
       "Spotify hit",
     ]);
     expect(loading.value).toBe(false);
+  });
+
+  it("interleaves provider results after the library results", async () => {
+    mockSearch.mockImplementation(
+      (_query, _mediaTypes, _limit, providers: string[] = []) => {
+        if (providers[0] === LIBRARY_SEARCH_TARGET)
+          return Promise.resolve(
+            results({ tracks: [trackFixture("l1", "Lib 1")] }),
+          );
+        if (providers[0] === "fs1")
+          return Promise.resolve(
+            results({
+              tracks: [
+                trackFixture("f1", "Fs 1", "fs1"),
+                trackFixture("f2", "Fs 2", "fs1"),
+                trackFixture("f3", "Fs 3", "fs1"),
+              ],
+            }),
+          );
+        if (providers[0] === "spotify")
+          return Promise.resolve(
+            results({ tracks: [trackFixture("s1", "Spotify 1", "spotify")] }),
+          );
+        return Promise.resolve(emptyResults());
+      },
+    );
+    const { search, searchResult } = setup();
+
+    await search("hit");
+    await flush();
+
+    expect(searchResult.value?.tracks.map((item) => item.name)).toEqual([
+      "Lib 1",
+      "Fs 1",
+      "Spotify 1",
+      "Fs 2",
+      "Fs 3",
+    ]);
+  });
+
+  it("leaves out provider items that are already in the library results", async () => {
+    mockSearch.mockImplementation(
+      (_query, _mediaTypes, _limit, providers: string[] = []) => {
+        if (providers[0] === LIBRARY_SEARCH_TARGET)
+          return Promise.resolve(
+            results({
+              tracks: [spotifyMappedTrack("l1", "Lib hit", "library", "s1")],
+            }),
+          );
+        if (providers[0] === "spotify")
+          return Promise.resolve(
+            results({
+              tracks: [
+                spotifyMappedTrack("s1", "Spotify hit", "spotify-a", "s1"),
+                spotifyMappedTrack("s2", "Spotify other", "spotify-a", "s2"),
+              ],
+            }),
+          );
+        return Promise.resolve(emptyResults());
+      },
+    );
+    const providers = ref<string[]>([]);
+    const { search, searchResult } = setup({ providers });
+
+    await search("hit");
+    await flush();
+    expect(searchResult.value?.tracks.map((item) => item.name)).toEqual([
+      "Lib hit",
+      "Spotify other",
+    ]);
+
+    // without the library in the selection, its provider item is listed
+    providers.value = ["spotify"];
+    await nextTick();
+    expect(searchResult.value?.tracks.map((item) => item.name)).toEqual([
+      "Spotify hit",
+      "Spotify other",
+    ]);
   });
 
   it("floats exact name matches above earlier fuzzy results", async () => {
@@ -380,6 +480,50 @@ describe("useProgressiveSearch", () => {
     expect(mockSearch).toHaveBeenCalledTimes(2);
     expect(mockSearch).toHaveBeenLastCalledWith("query", undefined, 8, [
       "spotify",
+    ]);
+  });
+
+  it("searches nothing on a selection change once the search is reset", async () => {
+    const providers = ref<string[]>(["spotify"]);
+    const { search, mediaTypes } = setup({ providers });
+    await search("queen");
+    await flush();
+    await search("");
+    mockSearch.mockClear();
+    mockGetLibraryGenres.mockClear();
+
+    mediaTypes.value = [MediaType.ARTIST];
+    await flush();
+    mediaTypes.value = [MediaType.GENRE];
+    await flush();
+    mediaTypes.value = [];
+    await flush();
+    providers.value = [];
+    await flush();
+
+    expect(mockSearch).not.toHaveBeenCalled();
+    expect(mockGetLibraryGenres).not.toHaveBeenCalled();
+  });
+
+  it("searches a newly selected media type for the active query", async () => {
+    const { search, mediaTypes } = setup();
+    await search("queen");
+    await flush();
+    mockSearch.mockClear();
+
+    mediaTypes.value = [MediaType.ARTIST];
+    await flush();
+
+    expect(
+      mockSearch.mock.calls.map(([term, types, , targets]) => [
+        term,
+        types,
+        targets?.[0],
+      ]),
+    ).toEqual([
+      ["queen", [MediaType.ARTIST], LIBRARY_SEARCH_TARGET],
+      ["queen", [MediaType.ARTIST], "fs1"],
+      ["queen", [MediaType.ARTIST], "spotify"],
     ]);
   });
 

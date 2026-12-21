@@ -6,7 +6,8 @@ import { track } from "../fixtures/track";
 
 const mocks = vi.hoisted(() => ({
   playMedia: vi.fn(async () => {}),
-  toggleFavorite: vi.fn(),
+  addItemToFavorites: vi.fn(async () => {}),
+  removeItemFromFavorites: vi.fn(async () => {}),
   handlePlayBtnClick: vi.fn(async () => {}),
   handleMenuBtnClick: vi.fn(),
   removeProviderMapping: vi.fn(async () => {}),
@@ -17,7 +18,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/plugins/api", () => {
   const api = {
     playMedia: mocks.playMedia,
-    toggleFavorite: mocks.toggleFavorite,
+    addItemToFavorites: mocks.addItemToFavorites,
+    removeItemFromFavorites: mocks.removeItemFromFavorites,
     removeProviderMapping: mocks.removeProviderMapping,
     getProvider: (id: string) =>
       id === "filesystem_local--1" ? { name: "Filesystem" } : undefined,
@@ -155,7 +157,8 @@ describe("SelectedPane", () => {
     await click(wrapper, "add_to_queue");
     expect(mocks.playMedia).toHaveBeenCalledWith([song], QueueOption.ADD);
     await click(wrapper, "favorite");
-    expect(mocks.toggleFavorite).toHaveBeenCalledWith(song);
+    expect(mocks.addItemToFavorites).toHaveBeenCalledWith(song);
+    expect(mocks.removeItemFromFavorites).not.toHaveBeenCalled();
     await click(wrapper, "add_playlist");
     expect(mocks.emit).toHaveBeenCalledWith("playlistdialog", {
       items: [song],
