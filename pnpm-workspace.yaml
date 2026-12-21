@@ -44,6 +44,11 @@ overrides:
   "cross-spawn@>=7.0.0 <7.1.1": ">=7.1.1 <8"
   "terser@>=5.0.0 <5.51.3": ">=5.51.3 <6"
   "minimatch@>=11.0.6 <11.0.10": ">=11.0.10 <12"
+  # denial of service and wrong escape() matching, via typescript-estree and other
+  # build tools. The one entry that crosses a major: no 10.x release has the fix.
+  "minimatch@>=10.0.0 <11.0.0": ">=11.0.10 <12"
+  # memory exhaustion through automatic pong replies, via happy-dom (tests only)
+  "ws@>=8.0.0 <8.23.0": ">=8.23.0 <9"
   #
   # esbuild (dev server arbitrary file read on Windows, >=0.27.3 <0.28.1) is
   # deliberately not here. It is a *peer* of vite, so an override rewrites the
