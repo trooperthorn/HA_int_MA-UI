@@ -272,6 +272,27 @@ describe("SourceTree", () => {
     });
   });
 
+  it("shows a source and its artists added since it was opened after a reload", async () => {
+    mocks.getLibraryArtistsCount.mockResolvedValue(0);
+    const roots = [folder("Spotify", "spotify--1://", "spotify")];
+    mocks.browse.mockImplementation(async (path?: string) =>
+      path ? [] : [...roots],
+    );
+    const wrapper = mountTree();
+    await flushPromises();
+    expect(rowLabels(wrapper)).not.toContain("Filesystem");
+    expect(rowLabels(wrapper)).not.toContain("artists");
+
+    mocks.getLibraryArtistsCount.mockResolvedValue(5);
+    roots.push(
+      folder("Filesystem", "filesystem_local--1://", "filesystem_local"),
+    );
+    (wrapper.vm as unknown as { reload: () => void }).reload();
+    await flushPromises();
+    expect(rowLabels(wrapper)).toContain("Filesystem");
+    expect(rowLabels(wrapper)).toContain("artists");
+  });
+
   it("lists the library in source order without a tracks node", async () => {
     const wrapper = mountTree();
     await flushPromises();

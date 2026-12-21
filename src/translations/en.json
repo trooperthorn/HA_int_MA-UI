@@ -3419,7 +3419,8 @@
   },
   "screens": "Screens",
   "flow": {
-    "title": "{title}",
+    "title": "Music routing",
+    "title_only": "{title}",
     "configure": "Set up the routing",
     "not_configured": "Name the player that carries the stream and the zones that can hear it, then this page draws the signal path and routes it with a tap.",
     "clear_selection": "Clear selection",

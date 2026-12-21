@@ -178,7 +178,7 @@ function deriveInput(
             key: "flow.title_artist",
             args: { title: media.title, artist: media.artist },
           }
-        : { key: "flow.title", args: { title: media.title } }
+        : { key: "flow.title_only", args: { title: media.title } }
       : { key: "flow.playing" };
     node.artwork = media?.image_url ?? undefined;
   } else if (state === PlaybackState.PAUSED) {

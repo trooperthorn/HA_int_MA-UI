@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MicVocal } from "@lucide/vue";
 
@@ -52,6 +53,25 @@ function getPaths() {
     .filter((item) => !item.hidden)
     .map((item) => item.path);
 }
+
+const english = JSON.parse(
+  readFileSync("src/translations/en.json", "utf8"),
+) as Record<string, unknown>;
+
+describe("menu labels", () => {
+  // called without arguments, a "{title}" text renders as nothing
+  it("are English texts that need no arguments", () => {
+    for (const { id, label } of getMenuItems()) {
+      const text = label
+        .split(".")
+        .reduce<unknown>(
+          (node, key) => (node as Record<string, unknown> | undefined)?.[key],
+          english,
+        );
+      expect(text, `${id}: ${label}`).toMatch(/^[^{}]+$/);
+    }
+  });
+});
 
 function getIds() {
   return getMenuItems().map((item) => item.id);
