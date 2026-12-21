@@ -401,6 +401,25 @@ export function useItemSource(
     }
   }
 
+  function setStoreCount(mediaType: MediaType, count: number) {
+    switch (mediaType) {
+      case MediaType.ARTIST:
+        store.libraryArtistsCount = count;
+        break;
+      case MediaType.ALBUM:
+        store.libraryAlbumsCount = count;
+        break;
+      case MediaType.PLAYLIST:
+        store.libraryPlaylistsCount = count;
+        break;
+      case MediaType.GENRE:
+        store.libraryGenresCount = count;
+        break;
+      default:
+        store.libraryTracksCount = count;
+    }
+  }
+
   async function countFor(current: ItemFilter): Promise<number> {
     const favorite = current.favoritesOnly;
     switch (current.mediaType) {
@@ -417,7 +436,7 @@ export function useItemSource(
     }
   }
 
-  async function refreshTotal(forGeneration: number) {
+  async function refreshTotal(forGeneration: number, recount: boolean) {
     const current = filter.value;
     if (
       current.scope !== "library" ||
@@ -430,6 +449,11 @@ export function useItemSource(
     }
     if (!hasFilter.value && !current.albumArtistsOnly) {
       total.value = storeCount(current.mediaType);
+      if (!recount) return;
+      // the store's counts date from when the app started
+      const count = await countFor(current);
+      setStoreCount(current.mediaType, count);
+      if (forGeneration === generation) total.value = count;
       return;
     }
     // the count endpoints only know the favorites (and album artists) filter;
@@ -669,7 +693,7 @@ export function useItemSource(
     }
   }
 
-  function reload() {
+  function restart(recount: boolean) {
     generation += 1;
     loadedPages.clear();
     inFlight.clear();
@@ -680,14 +704,22 @@ export function useItemSource(
     loadingAll.value = false;
     updateAvailable.value = false;
     loading.value = false;
-    void refreshTotal(generation);
+    void refreshTotal(generation, recount);
     void loadPage(0);
   }
 
   // callers hand over a fresh object on every change; only a change in
   // content is a new listing (compared field by field, so key order and
   // absent-versus-undefined never count as a change)
-  watch(() => filterKey(filter.value), reload, { immediate: true });
+  watch(
+    () => filterKey(filter.value),
+    () => restart(false),
+    {
+      immediate: true,
+    },
+  );
+
+  const reload = () => restart(true);
 
   const unsubscribeAdded = api.subscribe(
     EventType.MEDIA_ITEM_ADDED,

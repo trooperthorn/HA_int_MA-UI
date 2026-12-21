@@ -384,11 +384,16 @@ const virtualizer = useVirtualizer(
 
 const totalSize = computed(() => virtualizer.value.getTotalSize());
 
-const playingId = computed(() => {
-  if (store.activePlayer?.playback_state !== PlaybackState.PLAYING) return "";
-  const current = store.curQueueItem?.media_item as Track | undefined;
-  return current?.item_id ?? "";
-});
+const playingItem = computed(() =>
+  store.activePlayer?.playback_state === PlaybackState.PLAYING
+    ? (store.curQueueItem?.media_item as Track | undefined)
+    : undefined,
+);
+
+// ids are only unique per media type: album 5 is not track 5
+const isPlaying = (item: GridItem) =>
+  item.item_id === playingItem.value?.item_id &&
+  item.media_type === playingItem.value.media_type;
 
 const virtualRows = computed(() =>
   virtualizer.value.getVirtualItems().map((vItem) => {
@@ -404,7 +409,7 @@ const virtualRows = computed(() =>
             (track.favorite as boolean))
           : undefined,
       selected: !!track && selectedUris.value.has(track.uri),
-      playing: !!track && track.item_id === playingId.value,
+      playing: !!track && isPlaying(track),
     };
   }),
 );

@@ -306,6 +306,8 @@ async function jump(index: number, letters: string) {
   const at = await lists[index].jumpToLetter(letters);
   if (at !== undefined) columnRefs.value[index]?.scrollToIndex(at);
 }
+
+defineExpose({ reload: () => lists.forEach((list) => list.reload()) });
 </script>
 
 <style scoped>

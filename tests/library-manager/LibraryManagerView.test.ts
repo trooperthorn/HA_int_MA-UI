@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   ensurePlayer: vi.fn(async () => true),
   loadAll: vi.fn(async () => {}),
   getLibraryGenres: vi.fn(async (_opts: unknown): Promise<unknown[]> => []),
+  reloadGrid: vi.fn(),
+  reloadStrip: vi.fn(),
+  reloadTree: vi.fn(),
+  updateAvailable: false,
   toastInfo: vi.fn(),
   toastError: vi.fn(),
   filters: [] as Array<Ref<Record<string, unknown>>>,
@@ -74,11 +78,11 @@ vi.mock("@/library-manager/composables/useItemSource", async () => {
         loading: vueRef(false),
         allLoaded: source.allLoaded ?? vueRef(true),
         loadingAll: vueRef(false),
-        updateAvailable: vueRef(false),
+        updateAvailable: vueRef(mocks.updateAvailable),
         jumpToLetter: vi.fn(async () => undefined),
         loadAll: mocks.loadAll,
         ensureLoaded: vi.fn(),
-        reload: vi.fn(),
+        reload: mocks.reloadGrid,
       };
     },
   };
@@ -146,12 +150,17 @@ vi.mock("@/library-manager/panes/BrowserStrip.vue", () => ({
     name: "BrowserStrip",
     props: ["picks", "provider", "leadFacet", "storage"],
     emits: ["update:picks"],
+    methods: { reload: mocks.reloadStrip },
     template: "<div />",
   },
 }));
 
 vi.mock("@/library-manager/panes/SourceTree.vue", () => ({
-  default: { name: "SourceTree", template: "<div />" },
+  default: {
+    name: "SourceTree",
+    methods: { reload: mocks.reloadTree },
+    template: "<div />",
+  },
 }));
 
 vi.mock("@/library-manager/panes/QueuePane.vue", () => ({
@@ -167,7 +176,11 @@ vi.mock("@/library-manager/panes/ShortcutHelp.vue", () => ({
 }));
 
 vi.mock("@/library-manager/panes/TrackGrid.vue", () => ({
-  default: { name: "TrackGrid", template: "<div />" },
+  default: {
+    name: "TrackGrid",
+    methods: { scrollTop: () => 0 },
+    template: "<div />",
+  },
 }));
 
 enableAutoUnmount(afterEach);
@@ -198,6 +211,7 @@ beforeEach(() => {
   mocks.filters.length = 0;
   source.rows = undefined;
   source.allLoaded = undefined;
+  mocks.updateAvailable = false;
 });
 
 describe("LibraryManagerView replace up next", () => {
@@ -298,6 +312,22 @@ describe("LibraryManagerView filter by genre", () => {
     expect(mocks.toastInfo).toHaveBeenCalledWith(
       "library_manager.genre_not_found",
     );
+  });
+});
+
+describe("LibraryManagerView refresh", () => {
+  it("reloads the browser columns and the sources along with the grid", async () => {
+    mocks.updateAvailable = true;
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text().includes("refresh_new_content"))!
+      .trigger("click");
+
+    expect(mocks.reloadGrid).toHaveBeenCalledTimes(1);
+    expect(mocks.reloadStrip).toHaveBeenCalledTimes(1);
+    expect(mocks.reloadTree).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -238,6 +238,25 @@ describe("useItemSource", () => {
     expect(mockGetLibraryTracks).toHaveBeenCalledTimes(2);
   });
 
+  it("counts again on a reload, and keeps the new count for later listings", async () => {
+    const { store } = await import("@/plugins/store");
+    (store as { libraryTracksCount?: number }).libraryTracksCount = 0;
+    mockGetLibraryTracks.mockResolvedValue(page(0));
+    const source = scope.run(() => useItemSource(filter))!;
+    await flushPromises();
+    expect(source.total.value).toBe(0);
+
+    mockGetLibraryTracksCount.mockResolvedValue(460);
+    source.reload();
+    await flushPromises();
+    expect(source.total.value).toBe(460);
+
+    filter.value = { ...filter.value, sortBy: "name_desc" };
+    await flushPromises();
+    expect(source.total.value).toBe(460);
+    expect(mockGetLibraryTracksCount).toHaveBeenCalledTimes(1);
+  });
+
   it("stops listening when its scope ends", async () => {
     mockGetLibraryTracks.mockResolvedValue(page(0, 1));
     scope.run(() => useItemSource(filter));
