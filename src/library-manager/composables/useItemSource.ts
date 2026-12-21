@@ -436,7 +436,7 @@ export function useItemSource(
     }
   }
 
-  async function refreshTotal(forGeneration: number, recount: boolean) {
+  async function refreshTotal(forGeneration: number) {
     const current = filter.value;
     if (
       current.scope !== "library" ||
@@ -448,9 +448,9 @@ export function useItemSource(
       return;
     }
     if (!hasFilter.value && !current.albumArtistsOnly) {
+      // the store's counts date from when the app started: shown at once,
+      // then counted again
       total.value = storeCount(current.mediaType);
-      if (!recount) return;
-      // the store's counts date from when the app started
       const count = await countFor(current);
       setStoreCount(current.mediaType, count);
       if (forGeneration === generation) total.value = count;
@@ -693,7 +693,7 @@ export function useItemSource(
     }
   }
 
-  function restart(recount: boolean) {
+  function restart() {
     generation += 1;
     loadedPages.clear();
     inFlight.clear();
@@ -704,7 +704,7 @@ export function useItemSource(
     loadingAll.value = false;
     updateAvailable.value = false;
     loading.value = false;
-    void refreshTotal(generation, recount);
+    void refreshTotal(generation);
     void loadPage(0);
   }
 
@@ -713,13 +713,13 @@ export function useItemSource(
   // absent-versus-undefined never count as a change)
   watch(
     () => filterKey(filter.value),
-    () => restart(false),
+    () => restart(),
     {
       immediate: true,
     },
   );
 
-  const reload = () => restart(true);
+  const reload = () => restart();
 
   const unsubscribeAdded = api.subscribe(
     EventType.MEDIA_ITEM_ADDED,
