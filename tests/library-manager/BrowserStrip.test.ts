@@ -6,6 +6,7 @@ import { computed, ref, type Ref } from "vue";
 
 const mocks = vi.hoisted(() => ({
   filters: [] as Array<Ref<Record<string, unknown>>>,
+  reload: vi.fn(),
   setUserPreference: vi.fn(),
   storedFacets: null as unknown,
   // the sources with at least one playlist
@@ -50,6 +51,7 @@ vi.mock("@/library-manager/composables/useItemSource", () => ({
       total: ref(undefined),
       loading: ref(false),
       ensureLoaded: vi.fn(),
+      reload: mocks.reload,
       jumpToLetter: vi.fn(async () => undefined),
     };
   },
@@ -125,6 +127,12 @@ describe("BrowserStrip", () => {
         ? [{ item_id: "p1", provider: "spotify--1", name: "Mix" }]
         : [],
     );
+  });
+
+  it("reloads all three columns", () => {
+    const wrapper = mountStrip();
+    (wrapper.vm as unknown as { reload: () => void }).reload();
+    expect(mocks.reload).toHaveBeenCalledTimes(3);
   });
 
   it("leads with artists for a source that has no playlists", async () => {

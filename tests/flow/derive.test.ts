@@ -76,6 +76,17 @@ const playersOn = () => ({
 });
 
 describe("deriveModel", () => {
+  it("names a playing track that has no artist", () => {
+    const model = deriveModel(playersOn(), config, new PendingStore(), {
+      media: { title: "Uprising" } as never,
+      state: PlaybackState.PLAYING,
+    });
+    expect(model.input.subtitle).toEqual({
+      key: "flow.title_only",
+      args: { title: "Uprising" },
+    });
+  });
+
   it("puts a zone on the feed input in the path and one on another input off it", () => {
     const model = deriveModel(playersOn(), config, new PendingStore(), {
       media: { title: "Uprising", artist: "Muse", image_url: "x" } as never,

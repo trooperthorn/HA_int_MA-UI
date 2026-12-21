@@ -181,6 +181,7 @@
             class="library-manager__strip"
           >
             <BrowserStrip
+              ref="strip"
               :storage="storage"
               :picks="browser"
               :provider="node.provider"
@@ -526,6 +527,7 @@ const selection = ref<GridItem[]>([]);
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 const grid = ref<InstanceType<typeof TrackGrid> | null>(null);
 const tree = ref<InstanceType<typeof SourceTree> | null>(null);
+const strip = ref<InstanceType<typeof BrowserStrip> | null>(null);
 
 // a new listing starts clean: moving to another node (the library, a
 // source, a folder) drops the search, the favorites switch and the browser
@@ -821,6 +823,8 @@ async function replaceUpNext() {
 function refreshKeepingPlace() {
   const top = grid.value?.scrollTop() ?? 0;
   source.reload();
+  strip.value?.reload();
+  tree.value?.reload();
   if (top <= 0) return;
   const stop = watch(
     () => source.rows.value.length,

@@ -176,6 +176,10 @@ async function refreshCount(key: string, load: () => Promise<number>) {
   }
 }
 
+function refreshCounts() {
+  for (const [key, , load] of COUNT_LOADERS) void refreshCount(key, load);
+}
+
 // ---- per-source counts -----------------------------------------------------
 
 // there is no count endpoint that takes a provider; these are found by
@@ -455,6 +459,13 @@ async function loadProviderRoots() {
     void ensureSourceCount(instanceId, "tracks");
     void loadProviderFolders(folder);
   }
+}
+
+// sources and counts date from when the tree was opened
+function reload() {
+  refreshCounts();
+  providerRootsLoaded.value = false;
+  void loadProviderRoots();
 }
 
 async function loadProviderFolders(folder: BrowseFolder) {
@@ -861,7 +872,7 @@ watch(
   connected,
   (ready) => {
     if (!ready) return;
-    for (const [key, , load] of COUNT_LOADERS) void refreshCount(key, load);
+    refreshCounts();
     void loadProviderRoots();
     if (librarySource.value) ensureSourceCounts(librarySource.value);
   },
@@ -951,7 +962,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-defineExpose({ focus: () => treeRef.value?.focus() });
+defineExpose({ focus: () => treeRef.value?.focus(), reload });
 </script>
 
 <style scoped>

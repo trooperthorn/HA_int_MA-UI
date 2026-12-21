@@ -16,7 +16,7 @@ import {
   type VueWrapper,
 } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MediaType } from "@/plugins/api/interfaces";
+import { MediaType, PlaybackState } from "@/plugins/api/interfaces";
 import { track } from "../fixtures/track";
 
 const mockAddFavorite = vi.hoisted(() => vi.fn());
@@ -151,6 +151,30 @@ describe("TrackGrid", () => {
     expect(rowAt(wrapper, 2).findAll("[role=gridcell]")).toHaveLength(
       visibleColumns.length,
     );
+  });
+
+  it("marks the playing track, not an album that shares its id", async () => {
+    const { store } = await import("@/plugins/store");
+    const playing = track({ item_id: "5", name: "Opus Null Part 1" });
+    const state = store as unknown as Record<string, unknown>;
+    state.activePlayer = { playback_state: PlaybackState.PLAYING };
+    state.curQueueItem = { media_item: playing };
+    try {
+      const album = {
+        ...playing,
+        media_type: MediaType.ALBUM,
+        name: "Rivet Songs",
+        uri: "library://album/5",
+      };
+      const wrapper = mountGrid({ rows: [album, playing] });
+      expect(rowAt(wrapper, 0).classes()).not.toContain(
+        "track-grid__row--playing",
+      );
+      expect(rowAt(wrapper, 1).classes()).toContain("track-grid__row--playing");
+    } finally {
+      state.activePlayer = undefined;
+      state.curQueueItem = undefined;
+    }
   });
 
   it("asks for the pages that are on screen and ahead of it", () => {
