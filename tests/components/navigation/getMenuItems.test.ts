@@ -3,22 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MicVocal } from "@lucide/vue";
 
 const { apiMock, storeMock, mockSetUserPreference } = vi.hoisted(() => ({
-  apiMock: { supportsAIRadioPlaybackScopes: true },
+  apiMock: { players: {} as Record<string, unknown> },
   storeMock: {
     currentUser: null as { preferences?: Record<string, unknown> } | null,
     enabledPlugins: new Set<string>(),
-    libraryAudiobooksCount: 1,
-    libraryPodcastsCount: 1,
+    hasLiveSources: false,
   },
   mockSetUserPreference: vi.fn(),
 }));
 
+vi.mock("@/plugins/api", () => ({ api: apiMock }));
+
 vi.mock("@/plugins/store", () => ({
   store: storeMock,
-}));
-
-vi.mock("@/plugins/api", () => ({
-  api: apiMock,
 }));
 
 vi.mock("@/composables/userPreferences", () => ({
@@ -102,10 +99,9 @@ describe("getMenuItems (sidebar.menu preference)", () => {
       },
     );
     storeMock.enabledPlugins = new Set<string>();
-    storeMock.libraryAudiobooksCount = 1;
-    storeMock.libraryPodcastsCount = 1;
+    storeMock.hasLiveSources = false;
+    apiMock.players = {};
     storeMock.currentUser = { preferences: {} };
-    apiMock.supportsAIRadioPlaybackScopes = true;
     vi.mocked(authManager.hasScope).mockImplementation(
       scopeChecker(BUILTIN_ROLE_SCOPES.user),
     );
@@ -119,6 +115,7 @@ describe("getMenuItems (sidebar.menu preference)", () => {
       "ai_radio",
       "milkdrop_visualizer",
     ]);
+    storeMock.hasLiveSources = true;
 
     expect(getIds()).toEqual(DEFAULT_MENU_ITEMS);
     expect(getMenuItems().filter((item) => item.hidden)).toEqual([]);
@@ -232,6 +229,44 @@ describe("getMenuItems (sidebar.menu preference)", () => {
     expect(order.indexOf("music_quiz")).toBe(order.indexOf("podcasts") + 1);
   });
 
+  it("leaves out Live sources while there is nothing to play live", () => {
+    apiMock.players = { den: { synced_to: null, source_list: [] } };
+
+    expect(getIds()).not.toContain("live_sources");
+  });
+
+  it("offers Live sources below Radio for a live source", () => {
+    storeMock.hasLiveSources = true;
+
+    const ids = getIds();
+    expect(ids.indexOf("live_sources")).toBe(ids.indexOf("radios") + 1);
+  });
+
+  it("offers Live sources for a player with an input to switch to", () => {
+    apiMock.players = {
+      den: {
+        synced_to: null,
+        source_list: [{ id: "tv", passive: false, is_input: true }],
+      },
+    };
+
+    expect(getIds()).toContain("live_sources");
+  });
+
+  it("slots Live sources below Radio in an order saved before it", () => {
+    storeMock.hasLiveSources = true;
+    setPreferences({
+      [MENU_PREFERENCE_KEY]: {
+        // saved before Live sources existed; Radio was moved to the top
+        order: DEFAULT_MENU_ITEMS.filter((id) => id !== "live_sources").sort(
+          (a, b) => (a === "radios" ? -1 : b === "radios" ? 1 : 0),
+        ),
+      },
+    });
+
+    expect(getIds().slice(0, 2)).toEqual(["radios", "live_sources"]);
+  });
+
   it("drops stale ids from hidden and order", () => {
     setPreferences({
       [MENU_PREFERENCE_KEY]: {
@@ -261,36 +296,31 @@ describe("getMenuItems (sidebar.menu preference)", () => {
     expect(getIds()).not.toContain("music_quiz");
   });
 
-  it("leaves out AI Radio for a member on API schema 74, where only admins play it", () => {
-    apiMock.supportsAIRadioPlaybackScopes = false;
-    storeMock.enabledPlugins = new Set(["ai_radio"]);
+  it("offers a guest the Party, AI Radio and visualizer pages", () => {
+    // what these pages send fits the guest scopes, and their host controls
+    // sit behind scopes of their own
+    vi.mocked(authManager.hasScope).mockImplementation(
+      scopeChecker(BUILTIN_ROLE_SCOPES.guest),
+    );
+    storeMock.enabledPlugins = new Set([
+      "party",
+      "music_quiz",
+      "ai_radio",
+      "milkdrop_visualizer",
+    ]);
 
-    expect(getIds()).not.toContain("ai_radio");
+    // this fork's flat menu has no "plugins" group, so the plugin pages are
+    // picked out of the menu by id
+    const pluginPages = [
+      "party",
+      "music_quiz",
+      "ai_radio",
+      "milkdrop_visualizer",
+    ];
+    const pluginIds = getIds().filter((id) => pluginPages.includes(id));
+
+    expect(pluginIds).toEqual(["party", "ai_radio", "milkdrop_visualizer"]);
   });
-
-  it.each([
-    {
-      role: "a member",
-      scopes: BUILTIN_ROLE_SCOPES.user,
-      schema: 75,
-      playbackScopes: true,
-    },
-    {
-      role: "an admin",
-      scopes: BUILTIN_ROLE_SCOPES.admin,
-      schema: 74,
-      playbackScopes: false,
-    },
-  ])(
-    "offers AI Radio to $role on API schema $schema",
-    ({ scopes, playbackScopes }) => {
-      vi.mocked(authManager.hasScope).mockImplementation(scopeChecker(scopes));
-      apiMock.supportsAIRadioPlaybackScopes = playbackScopes;
-      storeMock.enabledPlugins = new Set(["ai_radio"]);
-
-      expect(getIds()).toContain("ai_radio");
-    },
-  );
 
   it("hides items", async () => {
     await setMenuItemHidden("radios", true);

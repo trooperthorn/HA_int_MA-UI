@@ -1,5 +1,8 @@
+import { artistProvidersForFeature } from "@/components/artist/artistData";
+import { DISCOGRAPHY_TYPES_PREFERENCE_KEY } from "@/components/artist/discographyRows";
 import {
   createRowRegistry,
+  rowSourceLabel,
   type RowDefinition,
   type RowSource,
 } from "@/components/details/rowRegistry";
@@ -16,6 +19,8 @@ export type ArtistRowId =
   | "albums"
   | "singles_eps"
   | "appears_on"
+  | "discography"
+  | "discography_second"
   | "similar_artists"
   | "audiobooks"
   | "audiobooks_all" // authors / narrators only
@@ -51,6 +56,18 @@ export const ARTIST_ROWS: readonly ArtistRowDefinition[] = [
   },
   { id: "appears_on", labelKey: "appears_on", audience: "music" },
   {
+    id: "discography",
+    labelKey: "discography_first_row",
+    audience: "music",
+  },
+  {
+    id: "discography_second",
+    labelKey: "discography_second_row",
+    audience: "music",
+    // a split of the discography row, so it starts out hidden along with it
+    hiddenWith: "discography",
+  },
+  {
     id: "similar_artists",
     labelKey: "similar_artists",
     audience: "music",
@@ -62,7 +79,7 @@ export const ARTIST_ROWS: readonly ArtistRowDefinition[] = [
     labelKey: "artist_all_audiobooks",
     audience: "audiobook",
   },
-  { id: "provider_mappings", labelKey: "mapped_providers", audience: "both" },
+  { id: "provider_mappings", labelKey: "source_details", audience: "both" },
   { id: "artwork", labelKey: "images", audience: "both", adminOnly: true },
 ];
 
@@ -87,20 +104,23 @@ export function availableArtistRowIds(
  *
  * A row's sources are the library for a release row and every provider at once
  * for a row the server aggregates, then each provider able to supply the row;
- * the first of them is the default. A provider (non-library) artist offers no
- * choice and always stays on its own provider.
+ * the first of them is the default. A release row that a provider can supply
+ * starts with "auto" instead, which the page resolves from the library's count
+ * for the row. A provider (non-library) artist offers no choice and always
+ * stays on its own provider.
  */
 export const artistRows = createRowRegistry<ArtistRowId, Artist>({
   rows: ARTIST_ROWS,
   preferenceKey: ARTIST_ROWS_PREFERENCE_KEY,
   sourcesPreferenceKey: ARTIST_ROW_SOURCES_PREFERENCE_KEY,
+  extraPreferenceKeys: [DISCOGRAPHY_TYPES_PREFERENCE_KEY],
   sourceCandidates: rowSourceCandidates,
   defaultSource: (_id, artist, candidates) =>
     artist.provider === "library" ? candidates[0] : artist.provider,
 });
 
 // rows fed by the artist's releases, in or outside the library
-const RELEASE_ROWS: ArtistRowId[] = ["albums", "singles_eps", "appears_on"];
+const RELEASE_ROWS: ArtistRowId[] = ["albums", "singles_eps"];
 
 // rows the server aggregates over every provider by default
 const ALL_PROVIDER_ROWS: ArtistRowId[] = ["top_tracks", "similar_artists"];
@@ -116,45 +136,39 @@ const ROW_FEATURES: Partial<Record<ArtistRowId, ProviderFeature>> = {
 /** The sources a row of a library artist could be fed from, whether or not it has a picker. */
 function rowSourceCandidates(id: ArtistRowId, artist: Artist): RowSource[] {
   if (artist.provider !== "library") return [];
-  const first: RowSource = RELEASE_ROWS.includes(id) ? "library" : "all";
+  const providers = rowSourceProviders(id, artist);
   // A local library view is useful when provider top-track rankings are
   // unavailable or the user wants an offline list. Keep "all" the default.
-  return [
-    first,
-    ...(id === "top_tracks" ? (["library"] as const) : []),
-    ...rowSourceProviders(id, artist),
-  ];
+  if (!RELEASE_ROWS.includes(id)) {
+    return [
+      "all",
+      ...(id === "top_tracks" ? (["library"] as const) : []),
+      ...providers,
+    ];
+  }
+  return providers.length ? ["auto", "library", ...providers] : ["library"];
 }
 
 /**
- * The providers able to supply a row, sorted by name: those the artist is mapped to that
+ * The providers able to supply a row, sorted by label: those the artist is mapped to that
  * support the row's feature and, for the rows the server aggregates, any metadata or plugin
  * provider that does. The server only loads the sources the user may use.
  */
 function rowSourceProviders(id: ArtistRowId, artist: Artist): string[] {
   const feature = ROW_FEATURES[id];
   if (!feature) return [];
-  const ids = new Set<string>();
-  for (const mapping of artist.provider_mappings) {
-    if (providerSupports(mapping.provider_instance, feature)) {
-      ids.add(mapping.provider_instance);
-    }
-  }
-  if (ALL_PROVIDER_ROWS.includes(id)) {
-    for (const provider of Object.values(api.providers)) {
-      const isMetadataOrPlugin =
-        provider.type === ProviderType.METADATA ||
-        provider.type === ProviderType.PLUGIN;
-      if (
-        isMetadataOrPlugin &&
-        providerSupports(provider.instance_id, feature)
-      ) {
-        ids.add(provider.instance_id);
-      }
+  const ids = new Set(artistProvidersForFeature(artist, feature));
+  if (!ALL_PROVIDER_ROWS.includes(id)) return [...ids];
+  for (const provider of Object.values(api.providers)) {
+    const isMetadataOrPlugin =
+      provider.type === ProviderType.METADATA ||
+      provider.type === ProviderType.PLUGIN;
+    if (isMetadataOrPlugin && providerSupports(provider.instance_id, feature)) {
+      ids.add(provider.instance_id);
     }
   }
   return [...ids].sort((a, b) =>
-    (api.providers[a]?.name ?? a).localeCompare(api.providers[b]?.name ?? b),
+    rowSourceLabel(a).localeCompare(rowSourceLabel(b)),
   );
 }
 

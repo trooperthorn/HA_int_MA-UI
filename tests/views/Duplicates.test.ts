@@ -146,6 +146,7 @@ describe("Duplicates", () => {
       500,
       0,
       "sort_name",
+      "asc",
     );
     const groups = wrapper.findAll("[data-group-kind]");
     expect(groups.map((group) => group.attributes("data-group-kind"))).toEqual([

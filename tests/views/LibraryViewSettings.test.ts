@@ -51,9 +51,12 @@ describe("LibraryViewSettings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.preferences = {};
+    // a server raises for a key it does not have
     mocks.getCoreConfigValue.mockImplementation(
-      async (_d: string, key: string) =>
-        key === "default_click_action_track" ? "play" : "play_track",
+      async (_d: string, key: string) => {
+        if (key !== "default_play_action_album_track") throw new Error(key);
+        return "play_track";
+      },
     );
   });
 
@@ -90,20 +93,16 @@ describe("LibraryViewSettings", () => {
     );
   });
 
-  it("shows the queue controller's click settings and saves a change", async () => {
+  it("shows the queue controller's play setting and saves a change", async () => {
     const wrapper = mountPage();
     await flushPromises();
 
-    const click = wrapper.find("[data-testid='click-action']");
-    expect((click.element as HTMLSelectElement).value).toBe("play");
-    expect(
-      (wrapper.find("[data-testid='play-action']").element as HTMLSelectElement)
-        .value,
-    ).toBe("play_track");
+    const play = wrapper.find("[data-testid='play-action']");
+    expect((play.element as HTMLSelectElement).value).toBe("play_track");
 
-    await click.setValue("browse");
+    await play.setValue("play_from_here");
     expect(mocks.saveCoreConfig).toHaveBeenCalledWith("player_queues", {
-      default_click_action_track: "browse",
+      default_play_action_album_track: "play_from_here",
     });
   });
 });

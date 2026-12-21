@@ -7,7 +7,7 @@ import {
   PlayerFeature,
   PlayerType,
 } from "@/plugins/api/interfaces";
-import { store } from "@/plugins/store";
+import { store as storeModule } from "@/plugins/store";
 import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
@@ -50,6 +50,9 @@ vi.mock("@/helpers/utils", () => ({
   getVolumeIconComponent,
   truncateString: (value: string) => value,
 }));
+
+// the real store computes these; on the mock they are plain writable state
+const store = storeModule as typeof storeModule & { mobileLayout: boolean };
 
 function createPlayer(overrides: Partial<Player> = {}): Player {
   return {
@@ -94,6 +97,9 @@ function createPlayer(overrides: Partial<Player> = {}): Player {
     mute_control: "mute",
     needs_setup: false,
     has_setup_flow: false,
+    setup_reason: null,
+    legacy_ids: [],
+    protocols: [],
     output_protocols: [],
     active_output_protocol: null,
     elapsed_time: null,
@@ -104,6 +110,8 @@ function createPlayer(overrides: Partial<Player> = {}): Player {
     active_group: null,
     synced_to: null,
     sleep_timer_expires_at: null,
+    sleep_timer_mode: null,
+    active_source_audio: null,
     ...overrides,
   };
 }
@@ -136,11 +144,12 @@ function mountGroupVolume(player: Player) {
   });
 }
 
-function mountPopoutVolume(player: Player) {
+function mountPopoutVolume(player: Player, allowWheel = false) {
   return mount(PlayerVolume, {
     props: {
       player,
       preferGroupVolume: true,
+      allowWheel,
     },
     global: {
       mocks: { $t: (key: string) => key },
@@ -437,7 +446,7 @@ describe("PlayerVolume group popout", () => {
   // room it has above it and the point it grows up from
   const SLIDER_BOTTOM = 700;
 
-  function mountLargeGroup() {
+  function mountLargeGroup(allowWheel = false) {
     const children = ["Office", "Kitchen", "Bedroom", "Bathroom", "Study"].map(
       (name) => createPlayer({ player_id: name.toLowerCase(), name }),
     );
@@ -448,7 +457,7 @@ describe("PlayerVolume group popout", () => {
     api.players = Object.fromEntries(
       [parent, ...children].map((player) => [player.player_id, player]),
     );
-    return { children, wrapper: mountPopoutVolume(parent) };
+    return { children, wrapper: mountPopoutVolume(parent, allowWheel) };
   }
 
   const originalInnerHeight = Object.getOwnPropertyDescriptor(
@@ -640,19 +649,31 @@ describe("PlayerVolume group popout", () => {
     expect(popout.scrollTop).toBe(900);
   });
 
-  it("leaves the wheel to scroll the popout rows", async () => {
-    const { wrapper } = mountLargeGroup();
-    const popout = await openPopout(wrapper);
-    const row = popout.querySelector<HTMLElement>(".player-volume-container")!;
+  function wheelEvent(deltaY: number) {
+    return new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+  }
 
-    const event = new WheelEvent("wheel", {
-      deltaY: 120,
-      bubbles: true,
-      cancelable: true,
-    });
-    row.dispatchEvent(event);
+  it("changes a popout row's volume with the wheel on its slider", async () => {
+    const { wrapper } = mountLargeGroup(true);
+    const row = firstRow(await openPopout(wrapper));
+
+    const event = wheelEvent(-120);
+    row.container.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(api.playerCommandVolumeUp).toHaveBeenCalledWith(row.playerId);
+  });
+
+  it("leaves the wheel off the sliders to scroll the popout", async () => {
+    const { wrapper } = mountLargeGroup(true);
+    const popout = await openPopout(wrapper);
+
+    const event = wheelEvent(120);
+    popout.querySelector(".group-popout-label")!.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(false);
+    expect(api.playerCommandVolumeDown).not.toHaveBeenCalled();
+    expect(api.playerCommandGroupVolumeDown).not.toHaveBeenCalled();
   });
 
   it("nests the rows the way the touch-action override selects them", async () => {

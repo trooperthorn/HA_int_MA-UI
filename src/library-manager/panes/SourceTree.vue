@@ -443,11 +443,15 @@ const providerRoots = ref<BrowseFolder[]>([]);
 const providerFolders = ref<Record<string, BrowseFolder[]>>({});
 const providerRootsLoaded = ref(false);
 
+// limit 0 lists every entry; the server stops at 500 without it
+const browseAll = (path?: string) =>
+  api.browse(path, store.activePlayerId, undefined, undefined, 0);
+
 async function loadProviderRoots() {
   if (providerRootsLoaded.value) return;
   providerRootsLoaded.value = true;
   try {
-    const items = await api.browse(undefined, store.activePlayerId);
+    const items = await browseAll();
     providerRoots.value = items.filter(isChildFolder);
   } catch (err) {
     providerRootsLoaded.value = false;
@@ -471,7 +475,7 @@ function reload() {
 async function loadProviderFolders(folder: BrowseFolder) {
   const instanceId = instanceIdOf(folder);
   try {
-    const items = await api.browse(folder.path, store.activePlayerId);
+    const items = await browseAll(folder.path);
     providerFolders.value = {
       ...providerFolders.value,
       [instanceId]: items
@@ -613,7 +617,7 @@ function folderNode(folder: BrowseFolder): TreeNode {
       provider: [instanceIdOf(folder)],
     },
     loadChildren: async () => {
-      const items = await api.browse(folder.path, store.activePlayerId);
+      const items = await browseAll(folder.path);
       return items.filter(isChildFolder).map(folderNode);
     },
   };

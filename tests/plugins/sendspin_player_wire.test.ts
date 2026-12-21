@@ -1,55 +1,41 @@
-import { SendspinCore } from "@sendspin/sendspin-js";
+// The player wire the server side depends on. In @sendspin/sendspin-js 6.1.0
+// all of this is the SDK's own behaviour; the fork's patch must leave it as it
+// is for a client that does not choose its roles.
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-type CoreInternals = {
-  transport: {
-    sendControl: (message: unknown) => void;
-    handleActivate: (message: unknown) => void;
-    matched: { category: string };
-    deps: { unpairedAccess: boolean };
-  };
-  protocolHandler: { sendClientHello: () => void };
-  routeControl: (message: unknown) => void;
-};
+import { sendspinCoreHarness } from "../fixtures/sendspinCore";
 
 afterEach(() => vi.useRealTimers());
 
-describe("patched Sendspin player wire", () => {
-  it("sends only advertised preferred formats and clears the preference", () => {
-    vi.useFakeTimers();
-    const core = new SendspinCore({
-      storage: null,
-      codecs: ["flac", "pcm"],
-      preferredFormat: {
-        codec: "flac",
-        sample_rate: 48000,
-        channels: 2,
-        bit_depth: 16,
-      },
-    });
-    const internals = core as unknown as CoreInternals;
-    const send = vi.fn();
-    internals.transport.sendControl = send;
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["player@v1"] },
-    });
+describe("Sendspin player wire with the fork's patch", () => {
+  it("advertises all three roles and a player support object by default", () => {
+    const { hello } = sendspinCoreHarness({ codecs: ["flac", "pcm"] });
+    const payload = hello().payload;
+    expect(payload.supported_roles).toEqual([
+      "player@v1",
+      "controller@v1",
+      "metadata@v1",
+    ]);
     expect(
-      send.mock.calls.find(([message]) => message.type === "client/state")?.[0]
-        .payload.player.format,
-    ).toEqual({
-      codec: "flac",
-      sample_rate: 48000,
-      channels: 2,
-      bit_depth: 16,
+      payload["player@v1_support"].supported_formats.length,
+    ).toBeGreaterThan(0);
+    expect(payload["player@v1_support"].buffer_capacity).toBeGreaterThan(0);
+    expect(payload["player@v1_support"]).not.toHaveProperty(
+      "supported_commands",
+    );
+  });
+
+  it("sends only advertised preferred formats and clears the preference", () => {
+    const { core, send, activate, syncClock } = sendspinCoreHarness({
+      codecs: ["flac", "pcm"],
     });
-    core.setPreferredFormat({
-      codec: "pcm",
-      sample_rate: 44100,
-      channels: 2,
-      bit_depth: 16,
-    });
-    expect(send.mock.lastCall?.[0].payload.player.format.codec).toBe("pcm");
+    const flac = core.supportedFormats.find((f) => f.codec === "flac")!;
+    const pcm = core.supportedFormats.find((f) => f.codec === "pcm")!;
+    core.setPreferredFormat(flac);
+    activate(["player@v1"]);
+    syncClock();
+    expect(send.mock.lastCall?.[0].payload.player.format).toEqual(flac);
+    core.setPreferredFormat(pcm);
+    expect(send.mock.lastCall?.[0].payload.player.format).toEqual(pcm);
     core.setPreferredFormat(null);
     expect(send.mock.lastCall?.[0].payload.player).not.toHaveProperty("format");
     expect(send.mock.lastCall?.[0].payload.player).toMatchObject({
@@ -69,185 +55,84 @@ describe("patched Sendspin player wire", () => {
   });
 
   it("offers player output only after a successful clock-sync burst", () => {
-    vi.useFakeTimers();
-    const core = new SendspinCore({ storage: null });
-    const internals = core as unknown as CoreInternals;
-    const send = vi.fn();
-    internals.transport.sendControl = send;
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["player@v1"] },
-    });
-    const states = () =>
-      send.mock.calls
-        .map(([message]) => message)
-        .filter((message) => message.type === "client/state");
-    expect(states()[0].payload.available).toBe(false);
-
-    for (let index = 0; index < 8; index++) {
-      const time = send.mock.calls
-        .map(([message]) => message)
-        .filter((message) => message.type === "client/time")[index];
-      expect(time).toBeDefined();
-      vi.advanceTimersByTime(10);
-      const transmitted = time.payload.client_transmitted;
-      internals.routeControl({
-        type: "server/time",
-        payload: {
-          client_transmitted: transmitted,
-          server_received: transmitted + 1000,
-          server_transmitted: transmitted + 1100,
-        },
-      });
-    }
-    expect(states().at(-1)?.payload.available).toBe(true);
-
-    (core as unknown as { onTransportClose: () => void }).onTransportClose();
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["player@v1"] },
-    });
-    expect(states().at(-1)?.payload.available).toBe(false);
-  });
-
-  it("accepts an omitted first role list and clears roles after trust drops", () => {
-    vi.useFakeTimers();
-    const core = new SendspinCore({ storage: null });
-    const internals = core as unknown as CoreInternals & {
-      stateManager: { serverState: Record<string, unknown> };
-    };
-    const send = vi.fn();
-    internals.transport.sendControl = send;
-    internals.transport.matched = { category: "long_term" };
-    internals.transport.handleActivate({
-      type: "server/activate",
-      payload: { activities: [] },
-    });
-    expect(
-      send.mock.calls.find(([message]) => message.type === "client/state")?.[0]
-        .payload,
-    ).not.toHaveProperty("player");
-    internals.transport.handleActivate({
-      type: "server/activate",
-      payload: { activities: ["playback"], active_roles: ["metadata@v1"] },
-    });
-    internals.routeControl({
-      type: "server/state",
-      payload: { metadata: { title: "Old title" } },
-    });
-    expect(internals.stateManager.serverState).toHaveProperty("metadata");
-
-    internals.transport.matched = { category: "sentinel" };
-    internals.transport.deps.unpairedAccess = false;
-    internals.transport.handleActivate({
-      type: "server/activate",
-      payload: { activities: [] },
-    });
-    expect(internals.stateManager.serverState).not.toHaveProperty("metadata");
+    const { core, activate, sent, syncClock } = sendspinCoreHarness();
+    activate(["player@v1"]);
+    // 6.1.0 holds the first client/state back instead of sending
+    // available: false, and setAvailable does not bypass that.
+    core.setAvailable(false);
+    core.setAvailable(true);
+    expect(sent("client/state")).toHaveLength(0);
+    syncClock();
+    expect(sent("client/state")).toHaveLength(1);
+    expect(sent("client/state")[0].payload.available).toBe(true);
+    expect(sent("client/state")[0].payload.player).toHaveProperty(
+      "supported_commands",
+    );
   });
 
   it("keeps inactive roles out of state and clears revoked role output", () => {
-    vi.useFakeTimers();
-    const core = new SendspinCore({ storage: null });
-    const internals = core as unknown as CoreInternals & {
-      stateManager: {
-        serverState: Record<string, unknown>;
-        isPlaying: boolean;
-      };
-    };
-    const send = vi.fn();
-    internals.transport.sendControl = send;
-    internals.routeControl({ type: "server/activate", payload: {} });
-    expect(
-      send.mock.calls.find(([message]) => message.type === "client/state")?.[0]
-        .payload,
-    ).not.toHaveProperty("player");
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["player@v1", "metadata@v1", "controller@v1"] },
+    const states: Array<{ isPlaying: boolean; serverState: object }> = [];
+    const { activate, receive, sent, syncClock } = sendspinCoreHarness({
+      onStateChange: (state) => states.push(state),
     });
-    expect(send.mock.lastCall?.[0].payload.player).toHaveProperty(
+    activate(["controller@v1", "metadata@v1"]);
+    expect(sent("client/state").at(-1)).toEqual({
+      type: "client/state",
+      payload: { available: true },
+    });
+    syncClock();
+    activate(["player@v1", "metadata@v1", "controller@v1"]);
+    expect(sent("client/state").at(-1).payload.player).toHaveProperty(
       "supported_commands",
     );
-    internals.routeControl({
-      type: "server/state",
-      payload: {
-        metadata: { title: "Old title" },
-        controller: { supported_commands: ["play"] },
-      },
+    receive("stream/start", {
+      player: { codec: "pcm", sample_rate: 48000, channels: 2, bit_depth: 16 },
     });
-    expect(internals.stateManager.serverState.metadata).toEqual({
-      title: "Old title",
+    expect(states.at(-1)?.isPlaying).toBe(true);
+    const metadata = { timestamp: 0, title: "Old title" };
+    const controller = { supported_commands: ["play"] };
+    receive("server/state", { metadata, controller });
+    expect(states.at(-1)?.serverState).toEqual({ metadata, controller });
+
+    activate(["controller@v1"]);
+    expect(states.at(-1)?.serverState).toEqual({ controller });
+    expect(states.at(-1)?.isPlaying).toBe(false);
+    expect(sent("client/state").at(-1)).toEqual({
+      type: "client/state",
+      payload: { available: true },
     });
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["controller@v1"] },
-    });
-    expect(internals.stateManager.serverState).not.toHaveProperty("metadata");
-    expect(internals.stateManager.serverState.controller).toEqual({
-      supported_commands: ["play"],
-    });
-    expect(internals.stateManager.isPlaying).toBe(false);
-    internals.routeControl({
-      type: "server/state",
-      payload: { metadata: { title: "Ignored" } },
-    });
-    expect(internals.stateManager.serverState).not.toHaveProperty("metadata");
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["controller@v1", "player@v1"] },
-    });
-    expect(send.mock.lastCall?.[0].payload.player).toHaveProperty(
+    activate(["controller@v1", "player@v1"]);
+    expect(sent("client/state").at(-1).payload.player).toHaveProperty(
       "supported_commands",
     );
   });
 
-  it("reports current-spec output delay and acknowledges server changes", () => {
-    vi.useFakeTimers();
-    const core = new SendspinCore({ storage: null, syncDelay: 250 });
-    const internals = core as unknown as CoreInternals;
-    const send = vi.fn();
-    internals.transport.sendControl = send;
-    internals.protocolHandler.sendClientHello();
-    const hello = send.mock.calls.find(
-      ([message]) => message.type === "client/hello",
-    )?.[0];
-    expect(hello.payload["player@v1_support"]).not.toHaveProperty(
-      "supported_commands",
-    );
-    internals.routeControl({
-      type: "server/activate",
-      payload: { active_roles: ["player@v1"] },
+  it("reports output delay and acknowledges server changes", () => {
+    const { activate, receive, send, sent, syncClock } = sendspinCoreHarness({
+      syncDelay: 250,
     });
-    const first = send.mock.calls.find(
-      ([message]) => message.type === "client/state",
-    )?.[0];
+    activate(["player@v1"]);
+    syncClock();
+    const first = sent("client/state")[0];
     expect(first.payload.player).toMatchObject({
       output_delay_ms: 250,
       supported_commands: ["volume", "mute", "set_output_delay"],
     });
     expect(first.payload.player).not.toHaveProperty("static_delay_ms");
 
-    internals.routeControl({
-      type: "server/command",
-      payload: {
-        player: { command: "set_output_delay", output_delay_ms: 300 },
-      },
+    receive("server/command", {
+      player: { command: "set_output_delay", output_delay_ms: 300 },
     });
     expect(send.mock.lastCall?.[0]).toMatchObject({
       type: "client/state",
       payload: { player: { output_delay_ms: 300 } },
     });
 
-    internals.routeControl({
-      type: "server/command",
-      payload: {
-        player: { command: "set_static_delay", static_delay_ms: 200 },
-      },
+    // The pre-rename command, which the 5.0.0 patch accepted, is not in 6.1.0.
+    const before = sent("client/state").length;
+    receive("server/command", {
+      player: { command: "set_static_delay", static_delay_ms: 200 },
     });
-    expect(send.mock.lastCall?.[0]).toMatchObject({
-      type: "client/state",
-      payload: { player: { output_delay_ms: 200 } },
-    });
+    expect(sent("client/state")).toHaveLength(before);
   });
 });

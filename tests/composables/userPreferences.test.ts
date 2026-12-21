@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reactive } from "vue";
 import type { MusicAssistantApi } from "@/plugins/api";
-import type { ProviderConfig } from "@/plugins/api/interfaces";
+import type { ProviderConfig, User } from "@/plugins/api/interfaces";
 import { user } from "../fixtures/user";
 
-const { mockUpdateUser, mockGetProviderConfigs, storeMock } = vi.hoisted(() => {
+const {
+  mockUpdateUser,
+  mockGetProviderConfigs,
+  mockGetCurrentUserInfo,
+  storeMock,
+} = vi.hoisted(() => {
   return {
     mockUpdateUser: vi.fn<MusicAssistantApi["updateUser"]>(),
     mockGetProviderConfigs: vi.fn<MusicAssistantApi["getProviderConfigs"]>(),
+    mockGetCurrentUserInfo: vi.fn<MusicAssistantApi["getCurrentUserInfo"]>(),
     storeMock: {
       currentUser: null as {
         user_id: string;
@@ -20,6 +27,7 @@ vi.mock("@/plugins/api", () => ({
   api: {
     updateUser: mockUpdateUser,
     getProviderConfigs: mockGetProviderConfigs,
+    getCurrentUserInfo: mockGetCurrentUserInfo,
   },
 }));
 
@@ -32,7 +40,10 @@ vi.mock("@/plugins/auth", async () => {
   const { BUILTIN_ROLE_SCOPES, scopeChecker } =
     await import("../fixtures/scopes");
   return {
-    authManager: { hasScope: vi.fn(scopeChecker(BUILTIN_ROLE_SCOPES.user)) },
+    authManager: {
+      hasScope: vi.fn(scopeChecker(BUILTIN_ROLE_SCOPES.user)),
+      setCurrentUser: vi.fn(),
+    },
   };
 });
 
@@ -41,6 +52,7 @@ import { BUILTIN_ROLE_SCOPES, scopeChecker } from "../fixtures/scopes";
 
 import {
   pruneStaleProviderFilters,
+  refreshCurrentUser,
   runAfterPreferenceWrites,
   setUserPreference,
   setUserPreferences,
@@ -139,6 +151,103 @@ describe("userPreferences - itemsListing", () => {
 
     expect(readPrefs("librarygenres", "genres").favoriteFilter).toBeUndefined();
   });
+
+  it("keeps both of two filters saved without waiting for the first", async () => {
+    const { setItemsListingPreference } = useUserPreferences();
+
+    await Promise.all([
+      setItemsListingPreference(
+        "librarygenres",
+        "genres",
+        "favoriteFilter",
+        true,
+      ),
+      setItemsListingPreference(
+        "librarygenres",
+        "genres",
+        "hideEmptyFilter",
+        null,
+      ),
+    ]);
+
+    expect(readPrefs("librarygenres", "genres")).toEqual({
+      favoriteFilter: true,
+      hideEmptyFilter: null,
+    });
+  });
+
+  it("saves a selection as it was when the save was asked for", async () => {
+    const { setItemsListingPreference } = useUserPreferences();
+    const picked = ["spotify--1"];
+
+    const save = setItemsListingPreference(
+      "libraryartists",
+      "artists",
+      "providerFilter",
+      picked,
+    );
+    // the listing picks another source while the first save waits its turn
+    picked.push("tidal--1");
+    await save;
+
+    expect(readPrefs("libraryartists", "artists").providerFilter).toEqual([
+      "spotify--1",
+    ]);
+  });
+
+  it("saves several filters of a listing in one write", async () => {
+    storeMock.currentUser = {
+      user_id: "u1",
+      preferences: {
+        "itemsListing.libraryartists.artists": {
+          viewMode: "panel",
+          favoriteFilter: true,
+          providerFilter: ["deezer--1"],
+        },
+      },
+    };
+    const { setItemsListingPreferences } = useUserPreferences();
+
+    await setItemsListingPreferences("libraryartists", "artists", {
+      favoriteFilter: false,
+      providerFilter: undefined,
+    });
+
+    expect(mockUpdateUser).toHaveBeenCalledOnce();
+    expect(readPrefs("libraryartists", "artists")).toEqual({
+      viewMode: "panel",
+      favoriteFilter: false,
+    });
+  });
+
+  it("preserves compact mode's action preference when changing views", async () => {
+    storeMock.currentUser!.preferences = {
+      "itemsListing.libraryalbums.albums": { viewMode: "panel_compact" },
+    };
+    await useUserPreferences().setItemsListingPreference(
+      "libraryalbums",
+      "albums",
+      "viewMode",
+      "list",
+    );
+    expect(readPrefs("libraryalbums", "albums")).toEqual({
+      viewMode: "list",
+      showActions: false,
+    });
+  });
+
+  it("keeps the genres default of hidden actions when changing views", async () => {
+    await useUserPreferences().setItemsListingPreference(
+      "librarygenres",
+      "genres",
+      "viewMode",
+      "list",
+    );
+    expect(readPrefs("librarygenres", "genres")).toEqual({
+      viewMode: "list",
+      showActions: false,
+    });
+  });
 });
 
 /** Wait for the writes in flight to have reached the server. */
@@ -230,6 +339,22 @@ describe("writing preferences", () => {
     // refused must not sit there looking saved, nor ride along on the next write
     expect(storeMock.currentUser?.preferences).toEqual({ theme: "dark" });
     expect(errorSpy).toHaveBeenCalledOnce();
+  });
+
+  it("puts them back on the reactive store the app runs on", async () => {
+    // the app's store hands the preferences back as a reactive proxy, so the
+    // write has to recognise its own set by the object underneath
+    storeMock.currentUser = reactive({
+      user_id: "u1",
+      preferences: { theme: "dark" } as Record<string, unknown>,
+    });
+    mockUpdateUser.mockRejectedValue(new Error("boom"));
+
+    await expect(setUserPreferences({ show_waveform: true })).resolves.toBe(
+      false,
+    );
+
+    expect(storeMock.currentUser?.preferences).toEqual({ theme: "dark" });
   });
 
   it("leaves preferences that were replaced while it was in flight alone", async () => {
@@ -375,6 +500,137 @@ describe("writing preferences", () => {
   });
 });
 
+describe("refreshCurrentUser", () => {
+  let signedIn: User;
+
+  beforeEach(() => {
+    mockUpdateUser.mockReset();
+    mockUpdateUser.mockResolvedValue(user());
+    mockGetCurrentUserInfo.mockReset();
+    vi.mocked(authManager.setCurrentUser).mockClear();
+    signedIn = user({
+      user_id: "u1",
+      preferences: {
+        theme: "dark",
+        "itemsListing.library.albums": { viewMode: "list", sortBy: "name" },
+      },
+    });
+    storeMock.currentUser = signedIn;
+  });
+
+  it("hands the store the server's copy when it differs", async () => {
+    const changed = user({
+      user_id: "u1",
+      preferences: { ...signedIn.preferences, "discover.layout": ["recent"] },
+    });
+    mockGetCurrentUserInfo.mockResolvedValue(changed);
+
+    await expect(refreshCurrentUser()).resolves.toBe(true);
+
+    expect(storeMock.currentUser).toBe(changed);
+    expect(authManager.setCurrentUser).toHaveBeenCalledWith(changed);
+  });
+
+  it("leaves the store alone when the server's copy is the same", async () => {
+    mockGetCurrentUserInfo.mockResolvedValue(
+      JSON.parse(JSON.stringify(signedIn)),
+    );
+
+    await expect(refreshCurrentUser()).resolves.toBe(true);
+
+    // an equal copy would still give every preference a new identity, and
+    // re-fire whatever watches one
+    expect(storeMock.currentUser).toBe(signedIn);
+    expect(authManager.setCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it("fetches only once a preference write on its way out is in", async () => {
+    let landWrite: () => void = () => {};
+    mockUpdateUser.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          landWrite = () => resolve(user());
+        }),
+    );
+    mockGetCurrentUserInfo.mockResolvedValue(signedIn);
+
+    const write = setUserPreferences({ theme: "light" });
+    const refresh = refreshCurrentUser();
+    await untilSent(1);
+
+    // a copy fetched before the write landed would put the preferences back as
+    // they were before it, for the next write to send on
+    expect(mockGetCurrentUserInfo).not.toHaveBeenCalled();
+
+    landWrite();
+    await Promise.all([write, refresh]);
+
+    expect(mockGetCurrentUserInfo).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an account that was signed in before its turn alone", async () => {
+    let landWrite: () => void = () => {};
+    mockUpdateUser.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          landWrite = () => resolve(user());
+        }),
+    );
+
+    const write = setUserPreferences({ theme: "light" });
+    const refresh = refreshCurrentUser();
+    await untilSent(1);
+    const alex = user({ user_id: "alex-id", username: "alex" });
+    storeMock.currentUser = alex;
+    landWrite();
+    await write;
+
+    // it was asked for an account nobody is signed in as any more
+    await expect(refresh).resolves.toBe(false);
+    expect(mockGetCurrentUserInfo).not.toHaveBeenCalled();
+    expect(storeMock.currentUser).toBe(alex);
+  });
+
+  it("leaves an account that was signed in while it fetched alone", async () => {
+    let landUser: () => void = () => {};
+    mockGetCurrentUserInfo.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          landUser = () => resolve(user({ user_id: "u1" }));
+        }),
+    );
+
+    const refresh = refreshCurrentUser();
+    await vi.waitFor(() => expect(mockGetCurrentUserInfo).toHaveBeenCalled());
+    const alex = user({ user_id: "alex-id", username: "alex" });
+    storeMock.currentUser = alex;
+    landUser();
+
+    await expect(refresh).resolves.toBe(false);
+    expect(storeMock.currentUser).toBe(alex);
+    expect(authManager.setCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it("leaves a copy that came back for another account alone", async () => {
+    mockGetCurrentUserInfo.mockResolvedValue(
+      user({ user_id: "alex-id", username: "alex" }),
+    );
+
+    await expect(refreshCurrentUser()).resolves.toBe(false);
+
+    expect(storeMock.currentUser).toBe(signedIn);
+    expect(authManager.setCurrentUser).not.toHaveBeenCalled();
+  });
+
+  it("says so when the user cannot be fetched", async () => {
+    mockGetCurrentUserInfo.mockResolvedValue(null);
+
+    await expect(refreshCurrentUser()).resolves.toBe(false);
+
+    expect(storeMock.currentUser).toBe(signedIn);
+  });
+});
+
 describe("pruneStaleProviderFilters", () => {
   beforeEach(() => {
     mockUpdateUser.mockReset();
@@ -406,6 +662,26 @@ describe("pruneStaleProviderFilters", () => {
       "discover.hiddenProviders.recently_played": ["spotify1"],
     });
     expect(mockUpdateUser).toHaveBeenCalledTimes(1);
+  });
+
+  // a listing whose source selector offers "your library" saves that choice
+  // under the same key, and it belongs to no provider config
+  it("keeps a listing's library selection", async () => {
+    storeMock.currentUser = {
+      user_id: "u1",
+      preferences: {
+        "itemsListing.artistalbums.artistalbums": {
+          providerFilter: ["library"],
+        },
+      },
+    };
+
+    await pruneStaleProviderFilters();
+
+    expect(storeMock.currentUser.preferences).toEqual({
+      "itemsListing.artistalbums.artistalbums": { providerFilter: ["library"] },
+    });
+    expect(mockUpdateUser).not.toHaveBeenCalled();
   });
 
   it("does nothing when no ids reference a deconfigured provider", async () => {

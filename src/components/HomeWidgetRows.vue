@@ -1,7 +1,7 @@
 <template>
   <div>
     <div v-if="loading" class="ed-loading">
-      <v-progress-circular indeterminate />
+      <Spinner class="size-8" />
     </div>
 
     <template v-else>
@@ -78,12 +78,14 @@
           </EditorialShelf>
 
           <!-- Top picks row -->
-          <section
+          <EditorialShelf
             v-else-if="row.kind === 'top_picks'"
-            class="ed-section ed-hero-row"
-            :class="{ 'ed-dimmed': editMode && row.hidden }"
+            class="ed-hero-row"
+            :nav-center="160"
+            :dimmed="editMode && row.hidden"
+            style="--ed-card-pad: 0px"
           >
-            <div class="ed-hero-row__head">
+            <template #header>
               <div class="ed-hero-row__title-group">
                 <h2 class="ed-hero-row__title">
                   {{ $t("top_picks_for_you") }}
@@ -100,82 +102,56 @@
                   />
                 </Button>
               </div>
-              <div v-if="editMode" class="ed-edit-controls">
-                <button
-                  class="ed-drag-handle"
-                  :aria-label="$t('queue_reorder')"
-                  @pointerdown.stop.prevent="startItemDrag($event, idx)"
-                  @click.stop
-                >
-                  <GripVertical />
-                </button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  :aria-label="$t('tooltip.toggle_top_picks')"
-                  @click="toggleRow(row)"
-                >
-                  <Eye v-if="!row.hidden" />
-                  <EyeOff v-else />
-                </Button>
-              </div>
-            </div>
+            </template>
+            <template v-if="editMode" #actions>
+              <button
+                class="ed-drag-handle"
+                :aria-label="$t('queue_reorder')"
+                @pointerdown.stop.prevent="startItemDrag($event, idx)"
+                @click.stop
+              >
+                <GripVertical />
+              </button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="$t('tooltip.toggle_top_picks')"
+                @click="toggleRow(row)"
+              >
+                <Eye v-if="!row.hidden" />
+                <EyeOff v-else />
+              </Button>
+            </template>
+            <EditorialHeroCard
+              class="ed-hero-grid__lead"
+              :item="heroEntries[0].item"
+              :tag="heroEntries[0].tag"
+              large
+            />
             <div
-              class="ed-hero-row__viewport"
-              @mouseenter="heroHovering = canHover"
-              @mouseleave="heroHovering = false"
+              v-for="(col, i) in heroColumns"
+              :key="i"
+              class="ed-hero-grid__col"
             >
-              <!-- prev -->
-              <button
-                v-show="heroHovering && heroCanLeft"
-                class="ed-hero-nav ed-hero-nav--left"
-                :aria-label="$t('tooltip.scroll_left')"
-                @click="scrollHero(-1)"
-              >
-                <ChevronLeft :size="20" />
-              </button>
-
-              <div ref="heroGrid" class="ed-hero-grid" @scroll="updateHeroNav">
-                <EditorialHeroCard
-                  class="ed-hero-grid__lead"
-                  :item="heroEntries[0].item"
-                  :tag="heroEntries[0].tag"
-                  large
-                />
-                <div
-                  v-for="(col, i) in heroColumns"
-                  :key="i"
-                  class="ed-hero-grid__col"
-                >
-                  <EditorialHeroCard
-                    v-for="entry in col"
-                    :key="entry.item.uri"
-                    :item="entry.item"
-                    :tag="entry.tag"
-                  />
-                </div>
-              </div>
-
-              <!-- next -->
-              <button
-                v-show="heroHovering && heroCanRight"
-                class="ed-hero-nav ed-hero-nav--right"
-                :aria-label="$t('tooltip.scroll_right')"
-                @click="scrollHero(1)"
-              >
-                <ChevronRight :size="20" />
-              </button>
+              <EditorialHeroCard
+                v-for="entry in col"
+                :key="entry.item.uri"
+                :item="entry.item"
+                :tag="entry.tag"
+              />
             </div>
-          </section>
+          </EditorialShelf>
 
           <!-- Timeline recommendation -->
           <EditorialTimeline
             v-if="
               row.kind === 'recommendation' &&
               row.folder?.type === RecommendationFolderType.TIMELINE &&
-              rowItemsMap.get(row.id) !== undefined
+              (rowItemsMap.get(row.id)?.length ?? 0) > 0
             "
             :title="row.folder.name"
+            :view-all-to="rowViewAllTo(row)"
+            :view-all-source="rowViewAllSource(row.folder)"
             :provider="folderProvider(row.folder)"
             :items="rowItemsMap.get(row.id) ?? []"
             :dimmed="editMode && row.hidden"
@@ -202,19 +178,18 @@
             </template>
           </EditorialTimeline>
 
-          <!-- Recommendation shelf (including timeline loading state) -->
+          <!-- Recommendation shelf (including a timeline row while it loads or when it is empty) -->
           <EditorialShelf
             v-else-if="row.kind === 'recommendation' && row.folder"
             :title="row.folder.name"
+            :view-all-to="rowViewAllTo(row)"
+            :view-all-source="rowViewAllSource(row.folder)"
             :subtitle="row.folder.subtitle"
             :provider="folderProvider(row.folder)"
             :dimmed="editMode && row.hidden"
             :tiles-per-view="tilesPerView"
           >
-            <template
-              v-if="editMode || rowSupportsProviderFilter(row.folder)"
-              #actions
-            >
+            <template v-if="editMode || rowHasFilterMenu(row)" #actions>
               <template v-if="editMode">
                 <button
                   class="ed-drag-handle"
@@ -235,20 +210,29 @@
                 </Button>
               </template>
               <FacetedFilter
-                v-if="rowSupportsProviderFilter(row.folder)"
+                v-if="rowHasFilterMenu(row)"
                 :model-value="getRowHiddenProviders(row.id)"
-                :title="$t('tooltip.hide_provider')"
-                :options="providerFilterOptions"
+                :title="filterMenuTitle(row)"
+                :options="
+                  rowSupportsProviderFilter(row.folder)
+                    ? providerFilterOptions
+                    : []
+                "
+                :toggles="hidePlayedToggles(row)"
                 @update:model-value="
                   (providerIds) =>
                     onRowHiddenProvidersChange(row.id, providerIds)
+                "
+                @toggle="
+                  (_id: string, active: boolean) =>
+                    onRowHidePlayedChange(row.id, active)
                 "
               >
                 <template #trigger>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    :aria-label="$t('tooltip.hide_provider')"
+                    :aria-label="filterMenuTitle(row)"
                   >
                     <span class="relative inline-flex">
                       <ListFilter />
@@ -278,6 +262,16 @@
             >
               <p class="ed-shelf__empty">{{ $t("no_content_filter") }}</p>
             </template>
+            <!-- edit mode still lists an empty row, which Discover itself leaves out -->
+            <template
+              v-else-if="
+                editMode && (rowItemsMap.get(row.id)?.length ?? 0) === 0
+              "
+            >
+              <p class="ed-shelf__empty">
+                {{ $t("discover_row_empty_hidden") }}
+              </p>
+            </template>
             <template v-else>
               <EditorialMediaCard
                 v-for="item in rowItemsMap.get(row.id) ?? []"
@@ -295,6 +289,11 @@
           >
             <div class="ed-genres__head">
               <h2 class="ed-genres__title">{{ $t("browse_by_genre") }}</h2>
+              <ViewAllLink
+                v-if="!editMode"
+                :to="{ name: 'genres' }"
+                :name="$t('genres')"
+              />
               <div v-if="editMode" class="ed-edit-controls">
                 <button
                   class="ed-drag-handle"
@@ -328,6 +327,35 @@
               />
             </div>
           </section>
+
+          <StatisticsTeaserRow
+            v-else-if="row.kind === 'statistics'"
+            class="ed-section"
+            :class="{ 'ed-dimmed': editMode && row.hidden }"
+            :active="!row.hidden"
+          >
+            <template #edit-controls>
+              <div v-if="editMode" class="ed-edit-controls">
+                <button
+                  class="ed-drag-handle"
+                  :aria-label="$t('queue_reorder')"
+                  @pointerdown.stop.prevent="startItemDrag($event, idx)"
+                  @click.stop
+                >
+                  <GripVertical />
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :aria-label="$t('tooltip.toggle_row')"
+                  @click="toggleRow(row)"
+                >
+                  <Eye v-if="!row.hidden" />
+                  <EyeOff v-else />
+                </Button>
+              </div>
+            </template>
+          </StatisticsTeaserRow>
         </div>
 
         <!-- Floating ghost that follows the pointer while dragging a row -->
@@ -361,6 +389,7 @@ interface DiscoverSnapshot {
   recentlyPlayed: ItemMapping[];
   rowItemsMap: Map<string, MediaItemTypeOrItemMapping[]>;
   genres: Genre[];
+  hasPlays: boolean | undefined;
   scrollPos: number;
 }
 let prevState: DiscoverSnapshot | undefined;
@@ -380,13 +409,21 @@ import {
   GENRES_ROW_ID,
   IN_PROGRESS_ROW_ID,
   PLAYERS_ROW_ID,
+  STATISTICS_ROW_ID,
   TOP_PICKS_ROW_ID,
   resolveDiscoverRowsConfig,
   setDiscoverRowHidden,
   setDiscoverRowsOrder,
 } from "@/components/discover/utils/discoverRows";
 import {
+  rowTitleIsShared,
+  rowViewAllRoute,
+  type RowFilters,
+} from "@/components/discover/utils/rowBrowse";
+import ViewAllLink from "@/components/ViewAllLink.vue";
+import {
   isRecommendationRowVisible,
+  isStatisticsRowVisible,
   rowIdsNeedingItems,
 } from "@/components/discover/utils/rowItems";
 import {
@@ -396,11 +433,18 @@ import {
   rowSupportsProviderFilter,
   setRowHiddenProviders,
 } from "@/components/discover/utils/rowProviderFilter";
+import {
+  rowHidesPlayed,
+  rowSupportsHidePlayed,
+  setRowHidePlayed,
+} from "@/components/discover/utils/rowHidePlayed";
 import FacetedFilter from "@/components/FacetedFilter.vue";
 import PlayerCard from "@/components/PlayerCard.vue";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useListDragReorder } from "@/composables/useListDragReorder";
 import { useOrderedPlayers } from "@/composables/useOrderedPlayers";
+import { returnedByHistory } from "@/helpers/navigation";
 import { panelViewItemResponsive } from "@/helpers/utils";
 import api from "@/plugins/api";
 import { ACTIVE_DOT_CLASS } from "@/constants";
@@ -415,24 +459,22 @@ import {
 import { getBreakpointValue } from "@/plugins/breakpoint";
 import { $t } from "@/plugins/i18n";
 import { store } from "@/plugins/store";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  GripVertical,
-  ListFilter,
-  RefreshCw,
-} from "@lucide/vue";
+import { Eye, EyeOff, GripVertical, ListFilter, RefreshCw } from "@lucide/vue";
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
   watch,
 } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, type RouteLocationRaw } from "vue-router";
+
+// the chart library loads with the statistics row, not with Discover
+const StatisticsTeaserRow = defineAsyncComponent(
+  () => import("@/components/statistics/StatisticsTeaserRow.vue"),
+);
 
 const props = withDefaults(defineProps<{ editMode?: boolean }>(), {
   editMode: false,
@@ -448,6 +490,8 @@ const recommendations = ref<RecommendationFolder[]>([]);
 const rowItemsMap = ref(new Map<string, MediaItemTypeOrItemMapping[]>());
 const recentlyPlayed = ref<ItemMapping[]>([]);
 const genres = ref<Genre[]>([]);
+// whether the current user has any play at all; undefined = not known yet
+const hasPlays = ref<boolean>();
 
 const tilesPerView = computed(() => {
   const isPhone = getBreakpointValue({ breakpoint: "bp1", condition: "lt" });
@@ -538,24 +582,71 @@ const providerFilterParamForRow = (rowId: string): string[] | undefined =>
 
 // Persists the row's hidden-provider choice and re-fetches just that row so
 // its items reflect the new filter. Clears the row's cached items first: the
-// preference (read by rowHasActiveFilter) updates synchronously, but the
-// refetch is async, so leaving the stale, now-mismatched items in place could
-// drop the row (and its filter control) from view for that gap.
-const onRowHiddenProvidersChange = (
+// stale, now-mismatched items could otherwise drop the row (and its filter
+// control) from view while the preference saves and the row reloads. The
+// refetch waits for the save, since the preference only changes once the
+// write gets its turn.
+const onRowHiddenProvidersChange = async (
   rowId: string,
   hiddenProviderIds: string[],
-): void => {
-  setRowHiddenProviders(rowId, hiddenProviderIds);
+): Promise<void> => {
   rowItemsMap.value.delete(rowId);
-  fetchRowItems([rowId]);
+  await setRowHiddenProviders(rowId, hiddenProviderIds);
+  await fetchRowItems([rowId]);
 };
 
-// Whether a row currently has eligible provider(s) hidden -- used to keep the
-// row (and its filter control) visible even if that filter empties its results.
+// Same as the source filter above, for the row's "hide fully played" switch.
+const onRowHidePlayedChange = async (
+  rowId: string,
+  hidePlayed: boolean,
+): Promise<void> => {
+  rowItemsMap.value.delete(rowId);
+  await setRowHidePlayed(rowId, hidePlayed);
+  await fetchRowItems([rowId]);
+};
+
+const HIDE_PLAYED_TOGGLE_ID = "hide_played";
+
+// The row's "hide fully played" switch, or nothing when the row has none.
+const hidePlayedToggles = (row: DiscoverRow) => {
+  if (!row.folder || !rowSupportsHidePlayed(row.folder)) return undefined;
+  return [
+    {
+      id: HIDE_PLAYED_TOGGLE_ID,
+      label: $t("listing_filters.hide_fully_played"),
+      active: rowHidesPlayed(row.folder, row.id),
+    },
+  ];
+};
+
+// a row without the sources list only has the switch to offer
+const filterMenuTitle = (row: DiscoverRow): string =>
+  row.folder && rowSupportsProviderFilter(row.folder)
+    ? $t("tooltip.hide_provider")
+    : $t("listing_filters.title");
+
+const rowHasFilterMenu = (row: DiscoverRow): boolean =>
+  row.folder !== undefined &&
+  (rowSupportsProviderFilter(row.folder) || rowSupportsHidePlayed(row.folder));
+
+// The filters a row's items are fetched with, which its "View all" keeps.
+const rowFilters = (
+  folder: RecommendationFolder,
+  rowId: string,
+): RowFilters => ({
+  providers: rowSupportsProviderFilter(folder)
+    ? providerFilterParamForRow(rowId)
+    : undefined,
+  hidePlayed: rowHidesPlayed(folder, rowId),
+});
+
+// Whether a row currently has an active filter -- used to keep the row (and
+// its filter control) visible even if that filter empties its results.
 const rowHasActiveFilter = (row: DiscoverRow): boolean =>
   row.folder !== undefined &&
-  rowSupportsProviderFilter(row.folder) &&
-  providerFilterParamForRow(row.id) !== undefined;
+  ((rowSupportsProviderFilter(row.folder) &&
+    providerFilterParamForRow(row.id) !== undefined) ||
+    rowHidesPlayed(row.folder, row.id));
 
 // --- Top Picks (Model B): a balanced interleave of items across the rows the
 // user has enabled. Only shown, non-empty recommendation folders feed it, so
@@ -622,51 +713,6 @@ const heroColumns = computed<HeroEntry[][]>(() => {
   return cols;
 });
 
-// --- Top Picks horizontal scroller (lead + columns that overflow on narrower
-// screens) with hover chevrons, mirroring EditorialShelf's nav affordance. ---
-// Only track hover (for the nav chevrons) on hover-capable devices. On touch
-// devices the emulated mouseenter would mutate the DOM, which makes mobile
-// Safari swallow the first tap as "hover" instead of a click.
-const canHover = window.matchMedia?.("(hover: hover)")?.matches ?? true;
-const heroGrid = ref<HTMLElement | null>(null);
-const heroHovering = ref(false);
-const heroCanLeft = ref(false);
-const heroCanRight = ref(false);
-
-const updateHeroNav = () => {
-  const el = heroGrid.value;
-  if (!el) return;
-  heroCanLeft.value = el.scrollLeft > 1;
-  heroCanRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-};
-
-const scrollHero = (dir: number) => {
-  const el = heroGrid.value;
-  if (!el) return;
-  el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
-};
-
-let heroRo: ResizeObserver | undefined;
-let observedHeroGrid: HTMLElement | null = null;
-
-const observeHero = () => {
-  const el = heroGrid.value;
-  if (!(el instanceof HTMLElement)) {
-    heroRo?.disconnect();
-    observedHeroGrid = null;
-    return;
-  }
-  updateHeroNav();
-  if (!("ResizeObserver" in window)) return;
-  heroRo ??= new ResizeObserver(updateHeroNav);
-  if (observedHeroGrid === el) return;
-  heroRo.disconnect();
-  heroRo.observe(el);
-  observedHeroGrid = el;
-};
-
-watch(heroEntries, () => nextTick(observeHero), { deep: false });
-
 // Assign heroEntries only when the picks actually changed — cheap insurance
 // against redundant re-renders from repeated builds with identical content.
 const heroEntriesEqual = (a: HeroEntry[], b: HeroEntry[]) =>
@@ -693,7 +739,8 @@ const refreshTopPicks = async () => {
 };
 
 // --- Unified row list: visibility + ordering via the discover.rows pref ---
-type DiscoverRowKind = "players" | "top_picks" | "recommendation" | "genres";
+type DiscoverRowKind =
+  "players" | "top_picks" | "recommendation" | "genres" | "statistics";
 
 interface DiscoverRow {
   id: string;
@@ -727,6 +774,7 @@ const availableRowIds = computed<string[]>(() => {
   for (const uri of recUris) {
     if (!ids.includes(uri)) ids.push(uri);
   }
+  ids.push(STATISTICS_ROW_ID);
   if (genres.value.length > 0) ids.push(GENRES_ROW_ID);
   return ids;
 });
@@ -760,6 +808,13 @@ const allRows = computed<DiscoverRow[]>(() => {
         title: $t("browse_by_genre"),
         hidden: hidden.has(id),
       });
+    } else if (id === STATISTICS_ROW_ID) {
+      rows.push({
+        id,
+        kind: "statistics",
+        title: $t("statistics"),
+        hidden: hidden.has(id),
+      });
     } else {
       const folder = folders.get(id);
       if (!folder) continue;
@@ -784,9 +839,33 @@ const displayedRows = computed(() =>
           props.editMode,
           rowHasActiveFilter(row),
         )
-      : props.editMode || !row.hidden,
+      : row.kind === "statistics"
+        ? isStatisticsRowVisible(row, hasPlays.value, props.editMode)
+        : props.editMode || !row.hidden,
   ),
 );
+
+const rowViewAllTo = (row: DiscoverRow): RouteLocationRaw | undefined =>
+  row.folder
+    ? rowViewAllRoute(
+        row.folder,
+        rowItemsMap.value.get(row.id),
+        rowFilters(row.folder, row.id),
+        props.editMode,
+      )
+    : undefined;
+
+const displayedFolders = computed(() =>
+  displayedRows.value.flatMap((row) => (row.folder ? [row.folder] : [])),
+);
+
+// Where a row's items come from, named on its "View all" link for screen
+// readers when another row shares its title, like "Trending" of two radio
+// sources.
+const rowViewAllSource = (folder: RecommendationFolder): string | undefined =>
+  rowTitleIsShared(folder, displayedFolders.value)
+    ? api.getProviderName(folder.provider)
+    : undefined;
 
 // The recommendation rows currently visible to the user (not hidden). The Top
 // Picks hero draws only from these, so an opted-out row never feeds it.
@@ -797,6 +876,10 @@ const shownRecRowIds = computed(
         .filter((r) => r.kind === "recommendation" && !r.hidden)
         .map((r) => r.id),
     ),
+);
+
+const statisticsRowShown = computed(() =>
+  allRows.value.some((row) => row.kind === "statistics" && !row.hidden),
 );
 
 const toggleRow = (row: DiscoverRow) => {
@@ -863,11 +946,14 @@ const fetchRowItems = async (ids: string[]): Promise<void> => {
       if (!folder) return;
       const generation = (rowFetchGeneration.get(id) ?? 0) + 1;
       rowFetchGeneration.set(id, generation);
-      const providers = rowSupportsProviderFilter(folder)
-        ? providerFilterParamForRow(id)
-        : undefined;
+      const { providers, hidePlayed } = rowFilters(folder, id);
       const items = await api
-        .getRecommendationItems(folder.provider, folder.item_id, providers)
+        .getRecommendationItems(
+          folder.provider,
+          folder.item_id,
+          providers,
+          hidePlayed,
+        )
         .catch((err) => {
           console.error(
             `Failed to load items for recommendation row ${id}:`,
@@ -909,17 +995,31 @@ const loadGenres = async () => {
     .getLibraryGenres({ hide_empty: true })
     .catch(() => [] as Genre[]);
   if (!all.length) return;
-  let ranked = all;
-  try {
-    const counts = await api.getGenreMediaCounts(all.map((g) => g.item_id));
-    const total = (id: string) =>
-      Object.values(counts[id] ?? {}).reduce((sum, n) => sum + n, 0);
-    ranked = [...all].sort((a, b) => total(b.item_id) - total(a.item_id));
-  } catch {
-    // counts endpoint unavailable on older servers → keep server (name) order
-  }
-  genres.value = ranked.slice(0, 8);
+  // without counts the genres keep the server's (name) order
+  const counts = await api
+    .getGenreMediaCounts(all.map((g) => g.item_id))
+    .catch(() => ({}) as Record<string, Record<string, number>>);
+  const total = (id: string) =>
+    Object.values(counts[id] ?? {}).reduce((sum, n) => sum + n, 0);
+  genres.value = [...all]
+    .sort((a, b) => total(b.item_id) - total(a.item_id))
+    .slice(0, 8);
 };
+
+// Asked only for a shown statistics row that has no known play yet. The server
+// returns no points for a user without plays; a failure leaves the state as is.
+let checkingHasPlays = false;
+const loadHasPlays = async (): Promise<void> => {
+  if (hasPlays.value || checkingHasPlays || !statisticsRowShown.value) return;
+  checkingHasPlays = true;
+  const plays = await api.getPlaysOverTime("all_time", "month").catch((err) => {
+    console.error("Failed to check play history:", err);
+    return undefined;
+  });
+  checkingHasPlays = false;
+  if (plays !== undefined) hasPlays.value = plays.length > 0;
+};
+watch(statisticsRowShown, () => loadHasPlays());
 
 let unmounted = false;
 let refreshRecommendationsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -983,6 +1083,8 @@ const unsubscribePlaylog = api.subscribe(
         items.filter((item) => item.uri !== uri),
       );
     }
+    // ask the server: not every media type counts as a play in statistics
+    if (update?.fully_played) loadHasPlays();
     scheduleRecommendationRefresh();
   },
 );
@@ -1005,16 +1107,17 @@ onMounted(async () => {
   // Genres is its own row and isn't part of the fast catalog call, so it
   // doesn't gate the page spinner.
   loadGenres();
-  window.addEventListener("resize", updateHeroNav);
 
-  // A history back/forward traversal sets `forward` on the entry we're
-  // returning to; a fresh navigation leaves it null.
-  if (prevState && router.options.history.state.forward != null) {
+  // the page comes up as it was left only when gone back to; a fresh
+  // navigation loads it anew
+  if (prevState && returnedByHistory(router)) {
     const snapshot = prevState;
     recommendations.value = snapshot.recommendations;
     recentlyPlayed.value = snapshot.recentlyPlayed;
     rowItemsMap.value = snapshot.rowItemsMap;
     genres.value = snapshot.genres;
+    hasPlays.value = snapshot.hasPlays;
+    loadHasPlays();
     resolveHeroPicks();
     loading.value = false;
     nextTick(() => {
@@ -1022,7 +1125,6 @@ onMounted(async () => {
         ".content-section",
       ) as HTMLElement | null;
       if (el) el.scrollTop = snapshot.scrollPos;
-      observeHero();
     });
 
     // Refresh everything in the background so the restored page stays current.
@@ -1031,34 +1133,26 @@ onMounted(async () => {
     await refreshShownRowItems();
     if (unmounted) return;
     resolveHeroPicks();
-    nextTick(() => {
-      if (!unmounted) observeHero();
-    });
     return;
   }
 
-  await loadRecommendationRows();
+  // the plays check gates the page as well, so the statistics row never shows
+  // first and then goes
+  await Promise.all([loadRecommendationRows(), loadHasPlays()]);
   if (unmounted) return;
   loading.value = false;
 
   await fetchMissingRowItems();
   if (unmounted) return;
   resolveHeroPicks();
-  nextTick(() => {
-    if (!unmounted) observeHero();
-  });
 });
 
 onBeforeUnmount(() => {
   unmounted = true;
-  window.removeEventListener("resize", updateHeroNav);
   unsubscribeRecommendations();
   unsubscribeProviderEvents();
   unsubscribePlaylog();
   cancelScheduledRecommendationRefresh();
-  heroRo?.disconnect();
-  heroRo = undefined;
-  observedHeroGrid = null;
 
   const el = document.querySelector(".content-section");
   prevState = {
@@ -1066,6 +1160,7 @@ onBeforeUnmount(() => {
     recentlyPlayed: recentlyPlayed.value,
     rowItemsMap: rowItemsMap.value,
     genres: genres.value,
+    hasPlays: hasPlays.value,
     scrollPos: el?.scrollTop ?? 0,
   };
 });
@@ -1154,6 +1249,7 @@ onBeforeUnmount(() => {
 }
 
 .ed-players {
+  --ed-card-pad: 0px;
   margin-top: 4px;
 }
 .ed-players :deep(.ed-shelf__track) {
@@ -1194,10 +1290,6 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.ed-hero-row {
-  padding: 0 28px;
-}
-
 .ed-dimmed {
   opacity: 0.4;
 }
@@ -1206,12 +1298,6 @@ onBeforeUnmount(() => {
   padding: 8px 4px;
   font-size: 0.875rem;
   color: rgba(var(--v-theme-on-surface), 0.6);
-}
-.ed-hero-row__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 14px;
 }
 .ed-hero-row__title-group {
   display: flex;
@@ -1237,24 +1323,13 @@ onBeforeUnmount(() => {
     transform: rotate(360deg);
   }
 }
-.ed-hero-row__viewport {
-  position: relative;
-}
 /* Horizontal scroller: fixed-size lead + columns of 2, so cards don't stretch
    on wide screens. The default viewport shows the lead + 2 columns; the
    remaining columns scroll into view (and fit outright on big screens). */
-.ed-hero-grid {
-  display: flex;
-  gap: 14px;
+.ed-hero-row :deep(.ed-shelf__track) {
   height: 320px;
-  position: relative;
-  overflow-x: auto;
   overflow-y: hidden;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-.ed-hero-grid::-webkit-scrollbar {
-  display: none;
+  padding-block: 0;
 }
 .ed-hero-grid__lead {
   flex: 1.5 0 520px;
@@ -1272,38 +1347,6 @@ onBeforeUnmount(() => {
 .ed-hero-grid__col > * {
   flex: 1;
   min-height: 0;
-}
-.ed-hero-nav {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 3;
-  width: 38px;
-  height: 38px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: rgb(var(--v-theme-on-background));
-  background: rgb(var(--v-theme-panel));
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  transition:
-    background 0.15s ease,
-    transform 0.15s ease;
-}
-.ed-hero-nav:hover {
-  background: rgb(var(--v-theme-surface));
-}
-.ed-hero-nav:active {
-  transform: translateY(-50%) scale(0.94);
-}
-.ed-hero-nav--left {
-  left: 12px;
-}
-.ed-hero-nav--right {
-  right: 12px;
 }
 
 .ed-genres {
@@ -1336,38 +1379,26 @@ onBeforeUnmount(() => {
   .ed-genres__grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  .ed-hero-grid {
-    display: flex;
+  .ed-hero-row :deep(.ed-shelf__track) {
     height: auto;
     gap: 12px;
-    overflow-x: auto;
     overflow-y: visible;
     scroll-snap-type: x mandatory;
-    /* pan-y too: a vertical swipe starting on a tile must scroll the page */
-    touch-action: pan-x pan-y;
-    scrollbar-width: none;
-    margin-inline: -28px;
-    padding-inline: 28px;
-    /* snap tiles to the gutter so the first tile lines up with the title */
-    scroll-padding-inline: 28px;
-  }
-  .ed-hero-grid::-webkit-scrollbar {
-    display: none;
   }
   .ed-hero-grid__col {
     display: contents;
   }
-  .ed-hero-row .ed-hero-grid :deep(.ed-hero) {
+  .ed-hero-row :deep(.ed-hero) {
     flex: 0 0 44%;
     height: 220px;
     min-height: 0;
     scroll-snap-align: start;
   }
 
-  .ed-hero-row .ed-hero-grid :deep(.ed-hero--large .ed-hero__title) {
+  .ed-hero-row :deep(.ed-hero--large .ed-hero__title) {
     font-size: 18px;
   }
-  .ed-hero-row .ed-hero-grid :deep(.ed-hero--large .ed-hero__content) {
+  .ed-hero-row :deep(.ed-hero--large .ed-hero__content) {
     padding: 16px;
   }
 }
@@ -1376,35 +1407,25 @@ onBeforeUnmount(() => {
   .ed-section {
     margin-bottom: 10px;
   }
-  .ed-hero-row,
   .ed-genres {
     padding-left: 16px;
     padding-right: 16px;
   }
-  .ed-hero-row__head,
   .ed-genres__head {
     margin-bottom: 8px;
   }
-  .ed-hero-grid {
-    margin-inline: -16px;
-    padding-inline: 16px;
-    scroll-padding-inline: 16px;
-  }
-  .ed-hero-row .ed-hero-grid :deep(.ed-hero) {
+  .ed-hero-row :deep(.ed-hero) {
     flex: 0 0 82%;
     height: 100px;
   }
-  .ed-hero-row .ed-hero-grid :deep(.ed-hero--large .ed-hero__title) {
+  .ed-hero-row :deep(.ed-hero--large .ed-hero__title) {
     font-size: 15px;
   }
-  .ed-hero-row .ed-hero-grid :deep(.ed-hero--large .ed-hero__content) {
+  .ed-hero-row :deep(.ed-hero--large .ed-hero__content) {
     padding: 10px;
   }
   .ed-hero-row__title {
     font-size: 19px;
-  }
-  .ed-hero-nav {
-    display: none;
   }
   .ed-drag-ghost {
     left: 16px;

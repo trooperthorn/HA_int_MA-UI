@@ -136,8 +136,7 @@ const rowAt = (wrapper: VueWrapper, index: number) =>
 
 const emittedSelection = (wrapper: VueWrapper) =>
   (wrapper.emitted("update:selection") ?? []).at(-1)?.[0] as
-    | LibraryTrack[]
-    | undefined;
+    LibraryTrack[] | undefined;
 
 describe("TrackGrid", () => {
   beforeEach(() => {
@@ -327,7 +326,7 @@ describe("TrackGrid", () => {
     expect(menuItems).toHaveBeenCalledWith([
       expect.objectContaining({ item_id: "t1" }),
     ]);
-    expect(vi.mocked(handleMenuBtnClick).mock.calls[0][6]).toEqual({
+    expect(vi.mocked(handleMenuBtnClick).mock.calls[0][8]).toEqual({
       extraItems: [{ label: "library_manager.filter_by_artist" }],
     });
   });

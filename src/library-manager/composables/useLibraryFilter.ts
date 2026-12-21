@@ -29,7 +29,7 @@ export interface NodeFilter {
   browsePath?: string;
   provider?: string[];
   albumArtistsOnly?: boolean;
-  // library tracks with no album, album artist or year
+  // library tracks with no album or year
   filesToEdit?: boolean;
   // forces a sort the node implies (Recently added), ignoring the grid's
   sortOverride?: string;

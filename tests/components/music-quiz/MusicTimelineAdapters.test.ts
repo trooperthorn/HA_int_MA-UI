@@ -1,4 +1,4 @@
-import MusicTimelineHostPanel from "@/components/music-quiz/game-types/music-timeline/MusicTimelineHostPanel.vue";
+import MusicQuizHostControlStrip from "@/components/music-quiz/MusicQuizHostControlStrip.vue";
 import MusicTimelineHostRound from "@/components/music-quiz/game-types/music-timeline/MusicTimelineHostRound.vue";
 import MusicTimelinePlayerRound from "@/components/music-quiz/game-types/music-timeline/MusicTimelinePlayerRound.vue";
 import MusicTimelinePresentRound from "@/components/music-quiz/game-types/music-timeline/MusicTimelinePresentRound.vue";
@@ -75,6 +75,8 @@ const playerState = {
   answer_type: "timeline",
   phase: "reveal",
   name: "Music Timeline",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 2,
   answer_duration: 30,
   artist_bonus_mode: "off",
@@ -94,6 +96,8 @@ const hostState = {
   answer_type: "timeline",
   phase: "reveal",
   name: "Music Timeline",
+  include_similar_music: false,
+  auto_start_at: null,
   round_count: 1,
   answer_duration: 30,
   artist_bonus_mode: "off",
@@ -105,6 +109,7 @@ const hostState = {
   sources: [],
   join_url: "https://example.test/join",
   rounds: [],
+  playback: { mode: "venue", venue_player_id: null, venue_player_name: null },
 } satisfies MusicQuizTimelineHostState;
 
 describe("Music Timeline game adapters", () => {
@@ -376,7 +381,22 @@ describe("Music Timeline game adapters", () => {
     ).toBe(true);
   });
 
-  it("keeps protected host round data hidden until reveal", async () => {
+  it("leaves the host round out while players are answering", () => {
+    const wrapper = shallowMount(MusicTimelineHostRound, {
+      props: {
+        state: {
+          ...hostState,
+          phase: "answering",
+          current_round: answeringRound,
+        },
+        currentRound: answeringRound,
+      },
+    });
+
+    expect(wrapper.findComponent(MusicTimelineRound).exists()).toBe(false);
+  });
+
+  it("keeps protected host round data out of the control strip until reveal", () => {
     const protectedRound = {
       round_index: 0,
       answer_label: "SECRET ARTIST - SECRET TITLE",
@@ -409,6 +429,8 @@ describe("Music Timeline game adapters", () => {
       answer_type: "timeline",
       phase: "answering",
       name: "Music Timeline",
+      include_similar_music: false,
+      auto_start_at: null,
       round_count: 1,
       answer_duration: 30,
       artist_bonus_mode: "off",
@@ -420,23 +442,22 @@ describe("Music Timeline game adapters", () => {
       sources: [],
       join_url: "https://example.test/join",
       rounds: [protectedRound],
+      playback: {
+        mode: "venue",
+        venue_player_id: null,
+        venue_player_name: null,
+      },
     } satisfies MusicQuizTimelineHostState;
-    const wrapper = mount(MusicTimelineHostPanel, {
+    const wrapper = mount(MusicQuizHostControlStrip, {
       props: {
         state,
         currentRound: answeringRound,
+        busy: false,
+        isLastRound: true,
       },
     });
-    await wrapper
-      .findAll("button")
-      .find((button) =>
-        button.text().includes("providers.music_quiz.now_playing"),
-      )
-      ?.trigger("click");
 
-    expect(wrapper.text()).toContain(
-      "providers.music_quiz.music_timeline_song_hidden",
-    );
+    expect(wrapper.text()).toContain("providers.music_quiz.strip_song_hidden");
     expect(wrapper.text()).not.toContain("SECRET TITLE");
     expect(wrapper.html()).not.toContain("library://track/secret");
   });

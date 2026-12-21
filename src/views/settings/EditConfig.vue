@@ -1,213 +1,213 @@
 <template>
-  <v-form
-    v-if="entries"
-    ref="form"
-    v-model="valid"
-    :disabled="disabled"
-    :class="{ 'floating-save-clearance': !disabled }"
-  >
-    <!-- Generic settings section -->
-    <div
-      v-for="panel of regularPanels.filter(
-        (p) => p === 'generic' && entriesForCategory(p).length > 0,
-      )"
-      :key="panel"
-      class="category-section"
+  <!-- saving goes through the Save button, so Enter in a field does not submit -->
+  <form v-if="entries" novalidate @submit.prevent>
+    <slot />
+    <component
+      :is="flat ? 'div' : Card"
+      v-if="hasOptions"
+      :class="{ 'gap-0 py-0': !flat }"
     >
-      <div class="category-header">
-        <span class="category-icon">
-          <component :is="getCategoryIcon(panel)" :size="16" />
-        </span>
-        <span class="category-title">
-          {{ getCategoryTranslation(panel) }}
-        </span>
-      </div>
-      <div class="category-content">
-        <ConfigEntryRow
-          v-for="conf_entry of entriesForCategory(panel)"
-          :key="conf_entry.key"
-          :conf-entry="conf_entry"
-          :show-password-values="showPasswordValues"
-          :disabled="isRowDisabled(conf_entry)"
-          :provider-domain="providerDomain"
-          @update:value="onValueUpdate(conf_entry, $event)"
-          @toggle-password="showPasswordValues = !showPasswordValues"
-          @action="onEntryAction(conf_entry)"
-          @help="onEntryHelp(conf_entry)"
-          @set-entry-value="onEntryValueSet"
+      <!-- a flat form keeps only the advanced toggle of its header -->
+      <component
+        :is="flat ? 'div' : CardHeader"
+        v-if="flat ? showAdvancedToggle : !hideHeader"
+        :class="
+          flat
+            ? 'flex'
+            : [
+                'flex flex-wrap items-center gap-3 px-6 py-4 [.border-b]:pb-4',
+                { 'border-b': hasVisibleSections },
+              ]
+        "
+      >
+        <CardTitle v-if="!flat">{{ $t("settings.options") }}</CardTitle>
+        <AdvancedSettingsToggle
+          v-if="showAdvancedToggle"
+          :show-advanced-settings="showAdvancedSettings"
+          test-id="config-advanced-settings"
+          @update:show-advanced-settings="setShowAdvancedSettings"
         />
-      </div>
-    </div>
+      </component>
+      <component
+        :is="flat ? 'div' : CardContent"
+        v-if="hasVisibleSections"
+        :class="{ 'px-6 pb-5': !flat, '@container': hasColumns }"
+      >
+        <!-- Generic settings section -->
+        <section
+          v-for="panel of visibleRegularPanels.filter((p) => p === 'generic')"
+          :key="panel"
+          class="pt-7 first:pt-5"
+          :class="columnsClass(panel)"
+        >
+          <h4
+            v-if="showSectionHeadings"
+            class="mb-5 flex items-center gap-3 text-xs font-medium tracking-wider text-primary uppercase"
+          >
+            <span>{{ getCategoryTranslation(panel) }}</span>
+            <span class="h-px flex-1 bg-border"></span>
+          </h4>
+          <ConfigEntryRow
+            v-for="conf_entry of entriesForCategory(panel)"
+            :key="conf_entry.key"
+            :conf-entry="conf_entry"
+            :show-password-values="showPasswordValues"
+            :disabled="isRowDisabled(conf_entry)"
+            :provider-domain="providerDomain"
+            @update:value="onValueUpdate(conf_entry, $event)"
+            @toggle-password="showPasswordValues = !showPasswordValues"
+            @action="onEntryAction(conf_entry)"
+            @set-entry-value="onEntryValueSet"
+          />
+        </section>
 
-    <!-- No provider-domain: that is only set for a provider config, which carries no protocol
-         categories. No set-entry-value handler: its only emitter is the Home Assistant entity
-         picker, which sits with the player controls on the parent player. -->
-    <ProtocolConfigSection
-      :entries="entries || []"
-      :protocol-panels="protocolPanels"
-      :visible-entries-by-category="visibleEntriesByCategory"
-      :show-password-values="showPasswordValues"
-      :is-disabled="isRowDisabled"
-      :output-protocols="outputProtocols"
-      @update:value="onValueUpdate"
-      @action="onEntryAction"
-      @help="onEntryHelp"
-      @toggle-password="showPasswordValues = !showPasswordValues"
-    />
-
-    <!-- Other regular settings sections -->
-    <div
-      v-for="panel of regularPanels.filter(
-        (p) => p !== 'generic' && entriesForCategory(p).length > 0,
-      )"
-      :key="panel"
-      class="category-section"
-    >
-      <div class="category-header">
-        <span class="category-icon">
-          <component :is="getCategoryIcon(panel)" :size="16" />
-        </span>
-        <span class="category-title">
-          {{ getCategoryTranslation(panel) }}
-        </span>
-      </div>
-      <div class="category-content">
-        <ConfigEntryRow
-          v-for="conf_entry of entriesForCategory(panel)"
-          :key="conf_entry.key"
-          :conf-entry="conf_entry"
+        <!-- No provider-domain: that is only set for a provider config, which carries no protocol
+             categories. No set-entry-value handler: its only emitter is the Home Assistant entity
+             picker, which sits with the player controls on the parent player. -->
+        <ProtocolConfigSection
+          v-if="hasProtocolSection"
+          :entries="entries || []"
+          :protocol-panels="protocolPanels"
+          :visible-entries-by-category="visibleEntriesByCategory"
           :show-password-values="showPasswordValues"
-          :disabled="isRowDisabled(conf_entry)"
-          :provider-domain="providerDomain"
-          @update:value="onValueUpdate(conf_entry, $event)"
+          :is-disabled="isRowDisabled"
+          :output-protocols="outputProtocols"
+          :output-menu-items="outputMenuItems"
+          :multi-channel="multiChannel"
+          :show-heading="showSectionHeadings"
+          @update:value="onValueUpdate"
+          @action="onEntryAction"
           @toggle-password="showPasswordValues = !showPasswordValues"
-          @action="onEntryAction(conf_entry)"
-          @help="onEntryHelp(conf_entry)"
-          @set-entry-value="onEntryValueSet"
         />
-      </div>
-    </div>
 
-    <div
-      v-if="!disabled"
-      :class="[
-        'floating-save',
-        {
-          'floating-save--mobile': store.mobileLayout,
-          'floating-save--frameless': store.frameless,
-        },
-      ]"
+        <!-- Other regular settings sections -->
+        <section
+          v-for="panel of visibleRegularPanels.filter((p) => p !== 'generic')"
+          :key="panel"
+          class="pt-7 first:pt-5"
+          :class="columnsClass(panel)"
+        >
+          <h4
+            v-if="showSectionHeadings"
+            class="mb-5 flex items-center gap-3 text-xs font-medium tracking-wider text-primary uppercase"
+          >
+            <span>{{ getCategoryTranslation(panel) }}</span>
+            <span class="h-px flex-1 bg-border"></span>
+          </h4>
+          <ConfigEntryRow
+            v-for="conf_entry of entriesForCategory(panel)"
+            :key="conf_entry.key"
+            :conf-entry="conf_entry"
+            :show-password-values="showPasswordValues"
+            :disabled="isRowDisabled(conf_entry)"
+            :provider-domain="providerDomain"
+            @update:value="onValueUpdate(conf_entry, $event)"
+            @toggle-password="showPasswordValues = !showPasswordValues"
+            @action="onEntryAction(conf_entry)"
+            @set-entry-value="onEntryValueSet"
+          />
+        </section>
+      </component>
+    </component>
+
+    <SettingsSaveBar
+      v-if="showSaveAction"
+      :inline="inlineSave"
+      :unsaved-changes="hasUnsavedChanges"
     >
       <Button
         data-testid="config-save"
         type="button"
         size="lg"
-        class="shadow-lg"
         :disabled="!requiredValuesPresent || !hasUnsavedChanges"
         @click="submit"
       >
         <Save class="size-4" />
         {{ $t("settings.save") }}
       </Button>
-    </div>
-  </v-form>
-  <v-dialog
-    :model-value="showHelpInfo !== undefined"
-    width="auto"
-    @update:model-value="showHelpInfo = undefined"
-  >
-    <v-card>
-      <v-card-text>
-        <h2>
-          {{ showHelpInfo?.label || "" }}
-        </h2>
-      </v-card-text>
-      <v-card-text>
-        <MarkdownText :text="showHelpInfo?.description" />
-      </v-card-text>
-      <v-card-actions>
-        <v-btn
-          v-if="showHelpInfo?.help_link"
-          @click="openLink(showHelpInfo!.help_link!)"
-        >
-          {{ $t("read_more") }}
-        </v-btn>
-        <v-spacer />
-        <v-btn color="primary" @click="showHelpInfo = undefined">
-          {{ $t("close") }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+    </SettingsSaveBar>
+  </form>
   <!-- Unsaved changes confirmation dialog -->
   <!-- any way out of this dialog has to answer the navigation it is holding -->
-  <v-dialog
-    :model-value="showUnsavedDialog"
-    max-width="400"
-    persistent
-    @update:model-value="cancelDiscard"
-  >
-    <v-card>
-      <v-card-title>{{ $t("settings.unsaved_changes") }}</v-card-title>
-      <v-card-text>{{ $t("settings.unsaved_changes_message") }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn data-testid="config-stay" variant="text" @click="cancelDiscard">
+  <AlertDialog :open="showUnsavedDialog" @update:open="onUnsavedDialogOpen">
+    <AlertDialogContent class="sm:max-w-[400px]">
+      <AlertDialogHeader>
+        <AlertDialogTitle>{{
+          $t("settings.unsaved_changes")
+        }}</AlertDialogTitle>
+        <AlertDialogDescription>
+          {{ $t("settings.unsaved_changes_message") }}
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <!-- plain buttons: each answer closes the dialog itself -->
+        <Button
+          data-testid="config-stay"
+          type="button"
+          variant="ghost"
+          @click="cancelDiscard"
+        >
           {{ $t("settings.stay") }}
-        </v-btn>
-        <v-btn
+        </Button>
+        <Button
           data-testid="config-discard"
-          color="warning"
-          variant="flat"
+          type="button"
+          variant="warning"
           @click="confirmDiscard"
         >
           {{ $t("settings.discard") }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+        </Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 </template>
 
 <script setup lang="ts">
 import {
   allRequiredValuesPresent,
   ConfigEntryUI,
+  hasAdvancedEntries,
   isEntryDisabled,
   isInjected,
   NON_INTERACTIVE_ENTRY_TYPES,
   VALUELESS_ENTRY_TYPES,
 } from "@/helpers/config_entry_ui";
-import MarkdownText from "@/components/MarkdownText.vue";
-import { openWebUrl } from "@/helpers/utils";
-import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { provideConfigFormValidation } from "@/composables/useConfigFormValidation";
+import { expertModeSetting } from "@/helpers/expert_mode";
+import { isSpeakerChannelEntry } from "@/helpers/multi_channel";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import SettingsSaveBar from "@/components/settings/SettingsSaveBar.vue";
+import type { ContextMenuItem } from "@/helpers/context_menu_item";
+import {
+  ConfigEntry,
   ConfigEntryType,
   ConfigValueType,
   OutputProtocol,
   SECURE_STRING_SUBSTITUTE,
 } from "@/plugins/api/interfaces";
 import { $t } from "@/plugins/i18n";
-import { store } from "@/plugins/store";
-import {
-  Airplay,
-  Cast,
-  Lock,
-  Megaphone,
-  MonitorPlay,
-  Network,
-  PlayCircle,
-  RadioTower,
-  RefreshCw,
-  Save,
-  Settings2,
-  SlidersHorizontal,
-  Speaker,
-  Volume2,
-} from "@lucide/vue";
-import { type Component, computed, onBeforeUnmount, ref, watch } from "vue";
+import { setUserPreference } from "@/composables/userPreferences";
+import { Save } from "@lucide/vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
+import AdvancedSettingsToggle from "./AdvancedSettingsToggle.vue";
 import ConfigEntryRow from "./ConfigEntryRow.vue";
 import ProtocolConfigSection from "./ProtocolConfigSection.vue";
+
+const ADVANCED_SETTINGS_PREFERENCE = "settings.showAdvancedSettings";
+// the grid gap spaces the rows in place of their own margin, and a heading spans
+// every column with the same room below it
+const COLUMNS_SECTION_CLASS =
+  "grid grid-cols-1 gap-x-6 gap-y-4 @3xl:grid-cols-2 @6xl:grid-cols-3 [&>.config-entry]:mb-0 [&>h4]:col-span-full [&>h4]:mb-1";
 
 const router = useRouter();
 const showUnsavedDialog = ref(false);
@@ -222,10 +222,36 @@ export interface Props {
   // Output protocols of the player being configured; drives derived-transport labelling
   // in the protocol section. Omitted for provider/core configs.
   outputProtocols?: OutputProtocol[];
+  // The menu entries of an output of the player being configured; an output without any
+  // gets no menu button. Omitted for provider/core configs.
+  outputMenuItems?: (output: OutputProtocol) => ContextMenuItem[];
+  // The config is that of a multi-channel player, whose speakers show as rows of their own.
+  multiChannel?: boolean;
   // Domain of the provider being configured; lets a field recognise the entries of the
   // provider it belongs to. Omitted for player/core configs.
   providerDomain?: string;
+  // Keep the Save button in the flow of the form instead of a bar pinned to the bottom of
+  // the page, for a form in a dialog or in a frame of its own.
+  inlineSave?: boolean;
+  // Leave out the Options header and its advanced toggle, for a host that names the form and
+  // decides which of its entries show.
+  hideHeader?: boolean;
+  // Leave out the card and the Options title, for a host that frames and names the form.
+  flat?: boolean;
+  // Whether the advanced entries show, for a host that decides it; without one, the choice
+  // the user made with the advanced toggle applies.
+  showAdvancedSettings?: boolean;
+  // The host names the sections itself, so a lone section keeps its heading too.
+  keepSectionHeadings?: boolean;
+  // The sections, by category, whose entries are laid out in columns once the form is
+  // wide enough, for a host whose entries in them are short.
+  columnCategories?: readonly string[];
 }
+
+defineSlots<{
+  // controls of the host whose values the form saves, above its own fields
+  default?(): unknown;
+}>();
 
 const emit = defineEmits<{
   (e: "submit", values: Record<string, ConfigValueType>): void;
@@ -240,18 +266,37 @@ const emit = defineEmits<{
 
 // global refs
 const entries = ref<ConfigEntryUI[]>();
-const valid = ref(false);
-const form = ref<InstanceType<typeof import("vuetify/components").VForm>>();
+const { validate } = provideConfigFormValidation();
 const showPasswordValues = ref(false);
-const showHelpInfo = ref<ConfigEntryUI>();
 const oldValues = ref<Record<string, ConfigValueType>>({});
 const oldValuesInitialized = ref(false);
+// entries reset to their default and not edited since: a save unsets their stored value
+const resetKeys = ref(new Set<string>());
 
 // props
-const props = defineProps<Props>();
-const showAdvancedSettings = defineModel<boolean>("showAdvancedSettings", {
-  default: false,
+const props = withDefaults(defineProps<Props>(), {
+  outputProtocols: undefined,
+  outputMenuItems: undefined,
+  providerDomain: undefined,
+  columnCategories: undefined,
+  // left unset rather than cast to false, so the user's own choice can apply
+  showAdvancedSettings: undefined,
 });
+
+// one choice for every settings form, kept on the user's profile; until it is
+// made, the advanced entries show in expert mode
+const advancedSettingsPreference = computed(() =>
+  expertModeSetting(ADVANCED_SETTINGS_PREFERENCE),
+);
+// what was chosen here, which holds for this form even when the profile could not
+// be updated
+const advancedSettingsChoice = ref<boolean>();
+const showAdvancedSettings = computed(
+  () =>
+    props.showAdvancedSettings ??
+    advancedSettingsChoice.value ??
+    advancedSettingsPreference.value,
+);
 
 // computed props
 const panels = computed(() => {
@@ -284,32 +329,86 @@ const protocolPanels = computed(() => {
   return panels.value.filter((p) => isProtocolCategory(p));
 });
 
+const visibleRegularPanels = computed(() =>
+  regularPanels.value.filter((p) => entriesForCategory(p).length > 0),
+);
+
+const hasProtocolSection = computed(
+  () =>
+    protocolPanels.value.length > 0 ||
+    entriesForCategory("protocol_general").length > 0,
+);
+
+const hasColumns = computed(() => !!props.columnCategories?.length);
+
+// a lone section is already named by the page or the card it is on
+const showSectionHeadings = computed(
+  () =>
+    props.keepSectionHeadings ||
+    visibleRegularPanels.value.length + (hasProtocolSection.value ? 1 : 0) > 1,
+);
+
+// a disabled form cannot be edited, so there is nothing to reveal; without the
+// header there is no place for the toggle, and a host that decides what shows
+// leaves it nothing to change
+const showAdvancedToggle = computed(
+  () =>
+    !props.hideHeader &&
+    !props.disabled &&
+    props.showAdvancedSettings === undefined &&
+    hasAdvancedEntries(entries.value || []),
+);
+
+const hasVisibleSections = computed(
+  () =>
+    protocolPanels.value.length > 0 ||
+    Object.keys(visibleEntriesByCategory.value).length > 0,
+);
+
+// what the save button can store: a visible entry holding a value, or the enable
+// switch of an optional protocol; actions and labels alone leave nothing to save,
+// and neither do entries that are saved the moment they change
+const hasEditableEntries = computed(
+  () =>
+    Object.values(visibleEntriesByCategory.value)
+      .flat()
+      .some(
+        (entry) =>
+          !VALUELESS_ENTRY_TYPES.includes(entry.type) &&
+          !isInjected(entry) &&
+          !entry.immediate_apply,
+      ) ||
+    (entries.value ?? []).some((entry) =>
+      entry.key.endsWith("||protocol||enabled"),
+    ),
+);
+
+// with nothing editable in view, only unsaved edits still need saving
+const showSaveAction = computed(
+  () =>
+    !props.disabled && (hasEditableEntries.value || hasUnsavedChanges.value),
+);
+
+// a config with nothing to show or reveal leaves out the card altogether
+const hasOptions = computed(
+  () => showAdvancedToggle.value || hasVisibleSections.value,
+);
+
+// the same fields the form checks on save: hidden advanced entries leave it alone
 const requiredValuesPresent = computed(() =>
-  entries.value ? allRequiredValuesPresent(entries.value) : false,
+  entries.value
+    ? allRequiredValuesPresent(
+        entries.value,
+        (entry) => !entry.advanced || showAdvancedSettings.value,
+      )
+    : false,
 );
 
 const hasUnsavedChanges = computed(() => {
   if (!entries.value) return false;
-  for (const entry of entries.value) {
-    // Skip non-value entry types
-    if (VALUELESS_ENTRY_TYPES.includes(entry.type) || isInjected(entry)) {
-      continue;
-    }
-    // Skip secure strings that haven't been modified (still showing substitute)
-    if (
-      entry.type == ConfigEntryType.SECURE_STRING &&
-      entry.value == SECURE_STRING_SUBSTITUTE
-    ) {
-      continue;
-    }
-    const oldValue = oldValues.value[entry.key];
-    const currentValue = entry.value;
-    // Compare values (handle arrays and objects)
-    if (JSON.stringify(oldValue) !== JSON.stringify(currentValue)) {
-      return true;
-    }
-  }
-  return false;
+  // a reset can leave every value as it shows, while the server still stores some
+  if (resetKeys.value.size > 0) return true;
+  return entries.value.some(isEdited);
 });
 
 // Helper functions for protocol categories
@@ -329,6 +428,28 @@ const snapshot = function (value: ConfigValueType): ConfigValueType {
   return typeof value === "object" && value !== null
     ? JSON.parse(JSON.stringify(value))
     : value;
+};
+
+/**
+ * Whether the value of an entry differs from the one last stored, so a save would
+ * change it.
+ */
+const isEdited = function (entry: ConfigEntryUI): boolean {
+  // Skip non-value entry types
+  if (VALUELESS_ENTRY_TYPES.includes(entry.type) || isInjected(entry)) {
+    return false;
+  }
+  // Skip secure strings that haven't been modified (still showing substitute)
+  if (
+    entry.type == ConfigEntryType.SECURE_STRING &&
+    entry.value == SECURE_STRING_SUBSTITUTE
+  ) {
+    return false;
+  }
+  // Compare values (handle arrays and objects)
+  return (
+    JSON.stringify(oldValues.value[entry.key]) !== JSON.stringify(entry.value)
+  );
 };
 
 // watchers
@@ -361,15 +482,11 @@ watch(
 );
 
 // methods
-const validate = async function () {
-  const { valid } = await form.value!.validate();
-  return valid;
-};
 const submit = async function () {
   // submit button is pressed
-  if (await validate()) {
+  if (validate()) {
     allowNavigation.value = true;
-    emit("submit", getCurrentValues());
+    emit("submit", getSaveValues());
   }
 };
 const action = async function (action: string, immediateApply: boolean) {
@@ -379,6 +496,7 @@ const action = async function (action: string, immediateApply: boolean) {
 
 const onValueUpdate = function (entry: ConfigEntryUI, value: ConfigValueType) {
   entry.value = value;
+  resetKeys.value.delete(entry.key);
   // If immediate_apply is set, emit the value change immediately
   // and update oldValues so the form doesn't show as "unsaved"
   if (entry.immediate_apply) {
@@ -403,17 +521,13 @@ const onEntryValueSet = function (
   onValueUpdate(entry, value);
 };
 
-const openLink = function (url: string) {
-  openWebUrl(url);
-};
-
 const onEntryAction = function (entry: ConfigEntryUI) {
   action(entry.action || entry.key, !!entry.immediate_apply);
 };
 
-const onEntryHelp = function (entry: ConfigEntryUI) {
-  if (entry.description) showHelpInfo.value = entry;
-  else openLink(entry.help_link!);
+const setShowAdvancedSettings = function (show: boolean) {
+  advancedSettingsChoice.value = show;
+  void setUserPreference(ADVANCED_SETTINGS_PREFERENCE, show);
 };
 
 const resetToDefaults = function () {
@@ -423,6 +537,7 @@ const resetToDefaults = function () {
     // server keeps in the config, so a reset leaves it as it is
     if (entry.hidden) continue;
     entry.value = entry.default_value;
+    if (unsetsOnReset(entry)) resetKeys.value.add(entry.key);
   }
 };
 
@@ -444,7 +559,10 @@ const saveFailed = function () {
  */
 const saveSucceeded = function (values: Record<string, ConfigValueType>) {
   for (const [key, value] of Object.entries(values)) {
-    oldValues.value[key] = snapshot(value);
+    // a reset entry went out as null, while the form shows its default
+    oldValues.value[key] = resetKeys.value.delete(key)
+      ? snapshot(entries.value?.find((e) => e.key === key)?.value ?? null)
+      : snapshot(value);
   }
   allowNavigation.value = false;
 };
@@ -457,11 +575,37 @@ const discardChanges = function () {
   allowNavigation.value = true;
 };
 
+/**
+ * Merges the entries as the server stores them now into the form, for a host that
+ * keeps the form open while its config changes elsewhere. An entry the user did not
+ * change takes its stored value, while an edit that waits for a save keeps its own.
+ * Hands back the entries for the host to show, each a fresh object.
+ */
+const mergeStoredEntries = function (
+  stored: Record<string, ConfigEntry>,
+): Record<string, ConfigEntry> {
+  const edits = new Map(
+    (entries.value ?? [])
+      .filter((entry) => resetKeys.value.has(entry.key) || isEdited(entry))
+      .map((entry) => [entry.key, entry.value]),
+  );
+  const merged: Record<string, ConfigEntry> = {};
+  for (const [key, entry] of Object.entries(stored)) {
+    // the form shows the default of an entry without a value
+    oldValues.value[key] = snapshot(entry.value ?? entry.default_value);
+    merged[key] = edits.has(key)
+      ? { ...entry, value: edits.get(key) }
+      : { ...entry };
+  }
+  return merged;
+};
+
 defineExpose({
   resetToDefaults,
   saveFailed,
   saveSucceeded,
   discardChanges,
+  mergeStoredEntries,
   hasUnsavedChanges,
   submit,
 });
@@ -472,6 +616,11 @@ const confirmDiscard = function () {
   // second time, and it must not ask again
   allowNavigation.value = true;
   releaseNavigation(true);
+};
+
+// Escape is the only way the dialog closes by itself, and it means stay
+const onUnsavedDialogOpen = function (open: boolean) {
+  if (!open && showUnsavedDialog.value) cancelDiscard();
 };
 
 const cancelDiscard = function () {
@@ -517,8 +666,7 @@ const isDisabled = function (entry: ConfigEntryUI) {
   return isEntryDisabled(entry, entries.value || []);
 };
 
-// the form-wide disabled state has to be handed to every field: v-form only reaches
-// Vuetify's own inputs, so the number field beside a slider would stay editable
+// the form-wide disabled state is handed to every field
 const isRowDisabled = function (entry: ConfigEntryUI) {
   return props.disabled || isDisabled(entry);
 };
@@ -557,6 +705,12 @@ const entriesForCategory = function (category: string) {
   return visibleEntriesByCategory.value[category] || [];
 };
 
+const columnsClass = function (category: string) {
+  return props.columnCategories?.includes(category)
+    ? COLUMNS_SECTION_CLASS
+    : undefined;
+};
+
 const getCategoryTranslation = function (category: string) {
   // The display name comes from `category_label`: resolved server-side for server entries, and
   // set at construction for frontend-only entries. Read it from any entry in this category.
@@ -589,100 +743,33 @@ const getCurrentValues = function () {
   }
   return values;
 };
-const getCategoryIcon = function (category: string): Component {
-  const iconMap: Record<string, Component> = {
-    generic: Settings2,
-    audio: Volume2,
-    advanced: SlidersHorizontal,
-    network: Network,
-    playback: PlayCircle,
-    announcements: Megaphone,
-    airplay: Airplay,
-    chromecast: Cast,
-    slimproto: RadioTower,
-    snapcast: Speaker,
-    ugp: Speaker,
-    authentication: Lock,
-    sync: RefreshCw,
-    web_player: MonitorPlay,
-    player_controls: SlidersHorizontal,
-    // Protocol-specific categories
-    protocol_sonos: Speaker,
-    protocol_airplay: Airplay,
-    protocol_dlna: Cast,
-    protocol_chromecast: Cast,
-    protocol_slimproto: RadioTower,
-    protocol_snapcast: Speaker,
-  };
-  return iconMap[category] || Settings2;
+
+/**
+ * The values a save sends: null for an entry reset to its default, so the server
+ * stops storing a value for it and it follows its default from then on.
+ */
+const getSaveValues = function () {
+  const values = getCurrentValues();
+  for (const key of resetKeys.value) {
+    if (key in values) values[key] = null;
+  }
+  return values;
+};
+
+/**
+ * Whether a save unsets an entry that was reset, rather than send its default. The
+ * name and the switches that turn a provider, an output or a plugin on keep sending
+ * their value, as does an entry that is not saved as a value at all, and the channel
+ * of a speaker of a multi-channel player, which always plays one.
+ */
+const unsetsOnReset = function (entry: ConfigEntryUI) {
+  if (VALUELESS_ENTRY_TYPES.includes(entry.type) || isInjected(entry)) {
+    return false;
+  }
+  if (props.multiChannel && isSpeakerChannelEntry(entry, entries.value ?? [])) {
+    return false;
+  }
+  const { key } = entry;
+  return key !== "enabled" && key !== "name" && !key.endsWith("||enabled");
 };
 </script>
-
-<style scoped>
-/* Category sections (modern card, header aligned with fields) */
-.category-section {
-  margin-bottom: 14px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 14px;
-  background: rgb(var(--v-theme-surface));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  overflow: hidden;
-}
-
-.category-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 16px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
-  border-bottom: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-}
-
-.category-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-primary), 0.12);
-  color: rgb(var(--v-theme-primary));
-  flex-shrink: 0;
-}
-
-.category-title {
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: rgb(var(--v-theme-on-surface));
-}
-
-.category-content {
-  padding: 14px 16px;
-}
-
-/* Lets the last row scroll clear of the floating Save button. */
-.floating-save-clearance {
-  padding-bottom: 56px;
-}
-
-.floating-save {
-  position: fixed;
-  /* A landscape phone is wide enough to count as the desktop layout, so this
-     rule is what keeps the button clear of a side cutout. */
-  right: calc(24px + var(--device-inset-right));
-  bottom: calc(var(--v-layout-bottom, var(--player-bar-height)) + 16px);
-  z-index: 20;
-}
-
-.floating-save--mobile {
-  /* Takes the floating player card's inset, so the two right edges line up. */
-  right: calc(var(--mobile-player-inset-x) + var(--device-inset-right));
-  bottom: calc(var(--bottom-bars-height) + 16px);
-  /* Above the player scrim, below the mobile bars. */
-  z-index: 1000;
-}
-
-.floating-save--frameless {
-  bottom: 16px;
-}
-</style>

@@ -109,6 +109,7 @@ watch(
         1,
         0,
         undefined,
+        undefined,
         instanceId,
       );
       hasPlaylists.value = items.length > 0;

@@ -591,6 +591,8 @@ function onRowMenu(event: MouseEvent, index: number) {
     props.parentItem,
     true,
     playbackSortBy.value,
+    undefined,
+    undefined,
     menuOptions(targets),
   );
 }
@@ -609,6 +611,8 @@ function onMenuButton(event: MouseEvent, index: number) {
     props.parentItem,
     true,
     playbackSortBy.value,
+    undefined,
+    undefined,
     menuOptions(targets),
   );
 }
@@ -700,6 +704,8 @@ function onKeydown(event: KeyboardEvent) {
           props.parentItem,
           true,
           playbackSortBy.value,
+          undefined,
+          undefined,
           menuOptions(targets),
         );
         return;

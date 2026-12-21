@@ -8,12 +8,7 @@ import { MediaType } from "@/plugins/api/interfaces";
 // requests, which for a twenty-thousand-track library is fifteen.
 
 export type CountableKey =
-  | "tracks"
-  | "artists"
-  | "album_artists"
-  | "albums"
-  | "playlists"
-  | "genres";
+  "tracks" | "artists" | "album_artists" | "albums" | "playlists" | "genres";
 
 export const COUNTABLE_MEDIA_TYPE: Readonly<Record<CountableKey, MediaType>> = {
   tracks: MediaType.TRACK,
@@ -38,7 +33,12 @@ async function countSourceGenres(provider: string): Promise<number> {
       GENRE_PAGE_SIZE,
       offset,
       undefined,
+      undefined,
       provider,
+      undefined,
+      undefined,
+      // the listing's default rows carry no genres
+      false,
     );
     for (const track of tracks) {
       for (const genre of track.metadata?.genres ?? []) names.add(genre);
@@ -63,6 +63,7 @@ async function reaches(
         1,
         offset,
         undefined,
+        undefined,
         key === "album_artists" || undefined,
         provider,
       );
@@ -75,6 +76,7 @@ async function reaches(
         offset,
         undefined,
         undefined,
+        undefined,
         provider,
       );
       break;
@@ -85,6 +87,7 @@ async function reaches(
         1,
         offset,
         undefined,
+        undefined,
         provider,
       );
       break;
@@ -94,6 +97,7 @@ async function reaches(
         undefined,
         1,
         offset,
+        undefined,
         undefined,
         provider,
       );

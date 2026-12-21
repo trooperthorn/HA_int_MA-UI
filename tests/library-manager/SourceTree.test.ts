@@ -238,10 +238,10 @@ describe("SourceTree", () => {
     );
     delete prefs.value["libraryManager.librarySource"];
     delete prefs.value["libraryManager.tree"];
-    mocks.getLibraryTracks.mockImplementation(probe("tracks", 3, 5));
-    mocks.getLibraryArtists.mockImplementation(probe("artists", 3, 6));
-    mocks.getLibraryAlbums.mockImplementation(probe("albums", 3, 6));
-    mocks.getLibraryPlaylists.mockImplementation(probe("playlists", 3, 5));
+    mocks.getLibraryTracks.mockImplementation(probe("tracks", 3, 6));
+    mocks.getLibraryArtists.mockImplementation(probe("artists", 3, 7));
+    mocks.getLibraryAlbums.mockImplementation(probe("albums", 3, 7));
+    mocks.getLibraryPlaylists.mockImplementation(probe("playlists", 3, 6));
     mocks.browse.mockImplementation(async (path?: string) => {
       if (!path) {
         return [
@@ -432,7 +432,13 @@ describe("SourceTree", () => {
     expect(text).toContain("Spotify 120");
     expect(text).toContain("Filesystem 380");
 
-    expect(mocks.browse).toHaveBeenCalledWith(undefined, "p1");
+    expect(mocks.browse).toHaveBeenCalledWith(
+      undefined,
+      "p1",
+      undefined,
+      undefined,
+      0,
+    );
     expect(rowLabels(wrapper)).toContain("Spotify");
     expect(rowLabels(wrapper)).toContain("Filesystem");
   });
@@ -449,7 +455,10 @@ describe("SourceTree", () => {
 
     const labels = rowLabels(wrapper);
     expect(labels).not.toContain("..");
-    expect(mocks.browse).toHaveBeenCalledWith("spotify--1://", "p1");
+    // every browse of the tree asks for all entries; the server stops at 500
+    expect(mocks.browse.mock.calls.map((call) => call[4])).toEqual(
+      mocks.browse.mock.calls.map(() => 0),
+    );
 
     await spotify.find(".source-tree__chevron").trigger("click");
     await spotify.find(".source-tree__chevron").trigger("click");
@@ -662,15 +671,12 @@ describe("SourceTree", () => {
     await tree.trigger("keydown", { key: "ArrowDown" });
     await tree.trigger("keydown", { key: "ArrowDown" });
     await tree.trigger("keydown", { key: "Enter" });
-    const selected = wrapper.emitted("select")?.at(-1)?.[0] as Record<
-      string,
-      unknown
-    >;
+    const selected = wrapper.emitted("select")?.at(-1)?.[0];
     expect(selected).toMatchObject({
       node: "library.artists",
       mediaType: MediaType.TRACK,
       leadFacet: "artist",
     });
-    expect(selected.albumArtistsOnly).toBeUndefined();
+    expect(selected?.albumArtistsOnly).toBeUndefined();
   });
 });

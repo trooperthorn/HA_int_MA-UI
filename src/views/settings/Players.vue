@@ -1,202 +1,138 @@
 <template>
-  <div>
-    <div class="players-header w-100">
-      <PlayerFilters
-        @update:search="searchQuery = $event"
-        @update:providers="selectedProviders = $event"
-        @update:types="selectedPlayerTypes = $event"
-        @update:statuses="selectedStatuses = $event"
-      />
-      <div class="header-actions">
+  <div class="flex flex-col gap-6 p-6 max-md:gap-5 max-md:px-3 max-md:py-4">
+    <SettingsPageHeader page="players">
+      <template #actions>
         <Button
-          v-if="providersWithCreateGroupSupport.length > 0"
-          class="add-player-group-btn"
-          @click="showAddPlayerGroupDialog = true"
+          variant="outline"
+          size="sm"
+          data-testid="players-troubleshoot"
+          @click="startTroubleshooter"
         >
-          <Plus class="size-4" />
-          {{ $t("settings.add_group_player") }}
+          <Toolbox class="size-4" aria-hidden="true" />
+          {{ $t("settings.troubleshoot") }}
         </Button>
-      </div>
-    </div>
+      </template>
+    </SettingsPageHeader>
+    <SettingsPageLinks section="players" />
 
-    <div class="pl-5 font-weight-medium">
-      {{
-        $t("settings.players_total", getAllFilteredPlayers().length, {
-          named: { count: getAllFilteredPlayers().length },
-        })
-      }}
-    </div>
-    <Container
-      :variant="viewMode === 'list' ? 'default' : 'panel'"
-      class="mt-4 px-5"
+    <SettingsListPanel
+      :title="$t('players')"
+      :count="filteredPlayers.length"
+      :view-mode="viewMode"
+      :actions="actions"
+      data-testid="player-list"
+      @toggle-view-mode="playersViewMode.toggleViewMode()"
     >
-      <v-list v-if="viewMode === 'list'" class="players-list">
-        <ListItem
-          v-for="item in getAllFilteredPlayers()"
-          :key="item.player_id"
-          link
-          :show-menu-btn="true"
-          :menu-button-label="`${$t('more_options')}: ${getPlayerName(item)}`"
-          :class="{
-            'player-disabled': !item.enabled,
-            'player-unavailable': !api.players[item.player_id]?.available,
-            'player-needs-setup':
-              item.enabled && api.players[item.player_id]?.needs_setup,
-          }"
-          @click="handlePlayerClick(item)"
-          @menu="(evt) => onMenu(evt, item)"
+      <template #filters>
+        <PlayerFilters
+          @update:search="searchQuery = $event"
+          @update:providers="selectedProviders = $event"
+          @update:types="selectedPlayerTypes = $event"
+          @update:statuses="selectedStatuses = $event"
+        />
+      </template>
+      <div class="space-y-6">
+        <section
+          v-for="section in sections"
+          :key="section.key"
+          class="space-y-3"
+          data-testid="player-section"
+          :data-section="section.key"
         >
-          <template #prepend>
-            <div class="player-icon-wrapper">
-              <PlayerIcon
-                :icon="api.players[item.player_id]?.icon"
-                :size="20"
-                style="left: 3px"
-              />
-            </div>
-          </template>
+          <!-- the panel heads the players, the other kinds of devices follow
+               under a heading of their own -->
+          <h3
+            v-if="section.key !== 'players'"
+            class="m-0 text-sm font-medium text-muted-foreground"
+          >
+            {{ $t(section.label) }}
+          </h3>
+          <ItemGroup v-if="viewMode === 'list'" class="gap-2">
+            <SettingsPlayerRow
+              v-for="item in section.items"
+              :key="item.player_id"
+              :player-config="item"
+              @click="handlePlayerClick"
+              @menu="(evt, config) => onMenu(evt, config)"
+              @setup="(config) => startPlayerSetup(config.player_id)"
+            />
+          </ItemGroup>
 
-          <template #title>
-            <div class="player-name">
-              {{ getPlayerName(item) }}
-            </div>
-          </template>
-
-          <template #subtitle>
-            <div class="player-meta">
-              <!-- Player needs setup warning -->
-              <div
-                v-if="item.enabled && api.players[item.player_id]?.needs_setup"
-                class="player-warning-inline"
-              >
-                <v-icon icon="mdi-alert-circle" size="16" color="warning" />
-                <span class="player-warning-text">{{
-                  $t("settings.player_needs_setup")
-                }}</span>
-                <v-btn
-                  size="x-small"
-                  color="warning"
-                  variant="flat"
-                  class="ml-2"
-                  @click.stop="startPlayerSetup(item.player_id)"
-                >
-                  {{ $t("settings.start_setup") }}
-                </v-btn>
-              </div>
-              <span v-else class="provider-name">
-                {{
-                  api.players[item.player_id]?.device_info
-                    ? `${api.players[item.player_id].device_info.manufacturer} / ${api.players[item.player_id].device_info.model}`
-                    : api.getProviderManifest(item.provider)?.name ||
-                      item.provider
-                }}
-              </span>
-              <span class="protocol-chips">
-                <ProtocolChip
-                  v-for="protocol in getOutputProtocols(item.player_id)"
-                  :key="protocol.output_protocol_id"
-                  :protocol="protocol"
-                />
-              </span>
-            </div>
-          </template>
-
-          <template #append>
-            <div class="player-status-icons">
-              <v-icon
-                v-if="!item.enabled"
-                icon="mdi-cancel"
-                size="20"
-                color="grey"
-                :title="$t('settings.player_disabled')"
-              />
-              <v-icon
-                v-else-if="api.players[item.player_id]?.needs_setup"
-                icon="mdi-alert-circle"
-                size="20"
-                color="warning"
-                :title="$t('settings.player_needs_setup')"
-              />
-              <v-icon
-                v-else-if="!api.players[item.player_id]?.available"
-                icon="mdi-timer-sand"
-                size="20"
-                color="grey"
-                :title="$t('settings.player_not_available')"
-              />
-            </div>
-          </template>
-        </ListItem>
-      </v-list>
-
-      <v-row v-else>
-        <v-col
-          v-for="item in getAllFilteredPlayers()"
-          :key="item.player_id"
-          cols="12"
-          md="6"
-          lg="4"
-          class="d-flex"
-        >
-          <SettingsPlayerCard
-            :player-config="item"
-            @click="handlePlayerClick"
-            @menu="(evt, config) => onMenu(evt, config)"
-            @setup="(config) => startPlayerSetup(config.player_id)"
-          />
-        </v-col>
-      </v-row>
-
-      <div v-if="getAllFilteredPlayers().length === 0" class="empty-state">
-        <v-icon icon="mdi-speaker-off" size="64" class="empty-icon" />
-        <div class="empty-title">{{ $t("no_content") }}</div>
-        <div class="empty-message">
-          {{ $t("no_content_filter") }}
-        </div>
+          <div
+            v-else
+            class="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
+          >
+            <SettingsPlayerCard
+              v-for="item in section.items"
+              :key="item.player_id"
+              :player-config="item"
+              @click="handlePlayerClick"
+              @menu="(evt, config) => onMenu(evt, config)"
+              @setup="(config) => startPlayerSetup(config.player_id)"
+            />
+          </div>
+        </section>
       </div>
-    </Container>
-    <div v-if="canAddPlayerProviders" class="missing-players-hint">
-      <v-icon icon="mdi-information-outline" size="16" class="hint-icon" />
+
+      <FilterEmptyState
+        v-if="filteredPlayers.length === 0"
+        :icon="VolumeOff"
+        data-testid="players-empty"
+      />
+    </SettingsListPanel>
+
+    <div
+      v-if="canAddPlayerProviders"
+      class="missing-players-hint flex items-center justify-center gap-1.5 text-[13px] text-muted-foreground"
+    >
+      <Info class="size-4 shrink-0" aria-hidden="true" />
       <i18n-t keypath="settings.missing_players_hint" tag="span" scope="global">
         <router-link
-          :to="{ name: 'providersettings', query: { types: 'player' } }"
-          class="hint-link"
+          :to="PLAYER_PROVIDERS_ROUTE"
+          class="text-primary no-underline hover:underline"
         >
           {{ $t("settings.add_player_providers") }}
         </router-link>
       </i18n-t>
     </div>
-    <AddPlayerGroupDialog v-model:show="showAddPlayerGroupDialog" />
   </div>
 </template>
 
 <script setup lang="ts">
-import Container from "@/components/Container.vue";
-import ListItem from "@/components/ListItem.vue";
+import FilterEmptyState from "@/components/FilterEmptyState.vue";
 import PlayerFilters from "@/components/PlayerFilters.vue";
-import ProtocolChip from "@/components/ProtocolChip.vue";
-import PlayerIcon from "@/components/PlayerIcon.vue";
+import SettingsPlayerRow from "@/components/settings/players/SettingsPlayerRow.vue";
+import SettingsPageHeader from "@/components/settings/SettingsPageHeader.vue";
+import SettingsListPanel, {
+  type SettingsPanelAction,
+} from "@/components/settings/SettingsListPanel.vue";
+import SettingsPageLinks from "@/components/settings/SettingsPageLinks.vue";
 import SettingsPlayerCard from "@/components/SettingsPlayerCard.vue";
 import { Button } from "@/components/ui/button";
+import { ItemGroup } from "@/components/ui/item";
+
+import type { ToolBarMenuItem } from "@/components/Toolbar.vue";
+import { useSettingsPlayerList } from "@/composables/settings/players/useSettingsPlayerList";
+import { getEventPosition } from "@/composables/useHoldToOpenMenu";
+import { useSettingsPageMenu } from "@/composables/useSettingsPageMenu";
+import { getGroupKinds } from "@/helpers/player_group";
 import {
-  getPlayerName,
   getPlayerSettingsMenuItems,
+  removeUnavailablePlayers,
 } from "@/helpers/player_settings_actions";
-import { isHiddenSendspinWebPlayer } from "@/helpers/utils";
+import { providerListRoute } from "@/helpers/settings_sections";
+
 import { api } from "@/plugins/api";
-import {
-  EventType,
-  PlayerConfig,
-  PlayerType,
-  ProviderFeature,
-  Scope,
-} from "@/plugins/api/interfaces";
+import { PlayerConfig, ProviderType, Scope } from "@/plugins/api/interfaces";
 import { authManager } from "@/plugins/auth";
 import { eventbus } from "@/plugins/eventbus";
-import { Plus } from "@lucide/vue";
-import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
+import { $t } from "@/plugins/i18n";
+import { EyeOff, Info, Plus, Toolbox, Trash2, VolumeOff } from "@lucide/vue";
+import { computed, inject, markRaw, onBeforeUnmount, watch } from "vue";
 import { useRouter } from "vue-router";
-import AddPlayerGroupDialog from "./AddPlayerGroupDialog.vue";
+
+// the list of the player providers
+const PLAYER_PROVIDERS_ROUTE = providerListRoute(ProviderType.PLAYER);
 
 // global refs
 const router = useRouter();
@@ -208,60 +144,90 @@ const playersViewMode = inject<{
 
 const viewMode = computed(() => playersViewMode.viewMode.value);
 
-// local refs
-const playerConfigs = ref<PlayerConfig[]>([]);
-const searchQuery = ref<string>("");
-const selectedProviders = ref<string[]>([]);
-const selectedPlayerTypes = ref<string[]>([]);
-const selectedStatuses = ref<string[]>([]);
-const showAddPlayerGroupDialog = ref<boolean>(false);
-
-// listen for item updates to refresh items when that happens
-const unsub = api.subscribe_multi([EventType.PLAYER_CONFIG_UPDATED], () => {
-  loadItems();
-});
-onBeforeUnmount(unsub);
+const {
+  playerConfigs,
+  searchQuery,
+  selectedProviders,
+  selectedPlayerTypes,
+  selectedStatuses,
+  hideUnavailable,
+  filteredPlayers,
+  sections,
+  toggleHideUnavailable,
+  dropPlayerConfigs,
+  loadItems,
+} = useSettingsPlayerList();
 
 // computed properties
-const providersWithCreateGroupSupport = computed(() => {
-  // providers available with create_group support
-  return Object.values(api.providers)
-    .filter(
-      (x) =>
-        x.available &&
-        (x.supported_features.includes(ProviderFeature.CREATE_GROUP_PLAYER) ||
-          x.supported_features.includes(ProviderFeature.SYNC_PLAYERS)),
-    )
-    .sort((a, b) =>
-      (a.name || api.providerManifests[a.domain].name).toUpperCase() >
-      (b.name || api.providerManifests[b.domain].name).toUpperCase()
-        ? 1
-        : -1,
-    );
-});
+const actions = computed<SettingsPanelAction[]>(() =>
+  getGroupKinds(api.providers, api.providerManifests).length > 0
+    ? [
+        {
+          key: "add-player-group",
+          label: $t("settings.add_group_player"),
+          icon: markRaw(Plus),
+          onSelect: () => {
+            // the list does not hear of a new player, so it is read again
+            eventbus.emit("addGroupDialog", {
+              onCreated: () => void loadItems(),
+            });
+          },
+        },
+      ]
+    : [],
+);
 // the hint leads to adding player providers, which takes config.providers.write
 const canAddPlayerProviders = computed(() =>
   authManager.hasScope(Scope.CONFIG_PROVIDERS_WRITE),
 );
+const canRemovePlayers = computed(() =>
+  authManager.hasScope(Scope.CONFIG_PLAYERS_WRITE),
+);
+
+const pageMenu = useSettingsPageMenu();
+const pageMenuItems = computed<ToolBarMenuItem[]>(() => {
+  const items: ToolBarMenuItem[] = [
+    {
+      label: "settings.hide_unavailable_players",
+      icon: markRaw(EyeOff),
+      action: toggleHideUnavailable,
+      active: hideUnavailable.value,
+    },
+  ];
+  if (canRemovePlayers.value) {
+    items.push({
+      label: "settings.remove_unavailable_players",
+      icon: markRaw(Trash2),
+      // the server decides which players it removes, whatever the list shows
+      action: () =>
+        removeUnavailablePlayers(playerConfigs.value, dropPlayerConfigs),
+    });
+  }
+  return items;
+});
+watch(
+  pageMenuItems,
+  (items) => {
+    pageMenu.value = items;
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  pageMenu.value = [];
+});
 
 // methods
-const loadItems = async function () {
-  playerConfigs.value = (
-    await api.getPlayerConfigs(undefined, false, false, true)
-  )
-    .filter((x) => !isHiddenSendspinWebPlayer(x))
-    .sort((a, b) => getPlayerName(a).localeCompare(getPlayerName(b)));
-};
-
-const editPlayer = function (playerId: string, provider: string) {
-  if (api.getProvider(provider)) {
-    // only allow edit if provider is available
-    router.push(`/settings/editplayer/${playerId}`);
-  }
+const editPlayer = function (playerId: string) {
+  router.push(`/settings/editplayer/${playerId}`);
 };
 
 const startPlayerSetup = function (playerId: string) {
   eventbus.emit("setupFlowDialog", { kind: "player", playerId });
+};
+
+// starts at picking the player, where a player that is not found has a way in too
+const startTroubleshooter = function () {
+  eventbus.emit("setupFlowDialog", { kind: "troubleshoot", area: "player" });
 };
 
 const handlePlayerClick = function (playerConfig: PlayerConfig) {
@@ -272,12 +238,7 @@ const handlePlayerClick = function (playerConfig: PlayerConfig) {
     startPlayerSetup(playerConfig.player_id);
     return;
   }
-  editPlayer(playerConfig.player_id, playerConfig.provider);
-};
-
-const getOutputProtocols = function (playerId: string) {
-  // all output methods for this player, native included
-  return api.players[playerId]?.output_protocols || [];
+  editPlayer(playerConfig.player_id);
 };
 
 const onMenu = function (evt: Event, playerConfig: PlayerConfig) {
@@ -285,296 +246,15 @@ const onMenu = function (evt: Event, playerConfig: PlayerConfig) {
   // deleted player has to be dropped from it here
   const menuItems = getPlayerSettingsMenuItems(playerConfig, {
     includeSections: true,
-    onDeleted: () => {
-      playerConfigs.value = playerConfigs.value.filter(
-        (x) => x.player_id !== playerConfig.player_id,
-      );
-    },
+    onDeleted: () => dropPlayerConfigs([playerConfig.player_id]),
+    // one player went
+    onMerged: () => void loadItems(),
   });
+  const position = getEventPosition(evt);
   eventbus.emit("contextmenu", {
     items: menuItems,
-    posX: (evt as PointerEvent).clientX,
-    posY: (evt as PointerEvent).clientY,
+    posX: position.x,
+    posY: position.y,
   });
 };
-
-const getAllFilteredPlayers = function () {
-  let filtered = [...playerConfigs.value];
-
-  if (searchQuery.value) {
-    const query = searchQuery.value.toLowerCase();
-    filtered = filtered.filter((item) => {
-      const playerName = getPlayerName(item).toLowerCase();
-      const providerName = (
-        api.getProviderManifest(item.provider)?.name || item.provider
-      ).toLowerCase();
-      return playerName.includes(query) || providerName.includes(query);
-    });
-  }
-
-  if (selectedProviders.value.length > 0) {
-    // Build set of provider domains from selected provider instance_ids for efficient lookup
-    const selectedProviderDomains = new Set(
-      selectedProviders.value
-        .map((instanceId) => api.getProvider(instanceId)?.domain)
-        .filter((domain): domain is string => domain !== undefined),
-    );
-
-    filtered = filtered.filter((item) => {
-      const providerInstance = api.getProvider(item.provider);
-      if (!providerInstance) return false;
-
-      // Check if player's provider is selected
-      if (selectedProviders.value.includes(providerInstance.instance_id)) {
-        return true;
-      }
-
-      // Check if any output protocol's domain matches a selected provider domain
-      const player = api.players[item.player_id];
-      if (player) {
-        return player.output_protocols.some((protocol) =>
-          selectedProviderDomains.has(protocol.protocol_domain),
-        );
-      }
-
-      return false;
-    });
-  }
-
-  if (selectedPlayerTypes.value.length > 0) {
-    filtered = filtered.filter((item) => {
-      const player = api.players[item.player_id];
-      const playerType = player?.type ?? PlayerType.PLAYER;
-      return selectedPlayerTypes.value.includes(playerType);
-    });
-  }
-
-  if (selectedStatuses.value.length > 0) {
-    filtered = filtered.filter((item) => {
-      const player = api.players[item.player_id];
-      return selectedStatuses.value.some((status) => {
-        if (status === "available") {
-          // serialized available is false while a player needs setup
-          return item.enabled && player?.available;
-        }
-        if (status === "needs_setup") {
-          return item.enabled && player?.needs_setup;
-        }
-        if (status === "unavailable") {
-          return item.enabled && !player?.available && !player?.needs_setup;
-        }
-        return status === "disabled" && !item.enabled;
-      });
-    });
-  }
-
-  // the browser / app audio players are per-device conveniences; the
-  // household's players list first
-  return filtered.sort(
-    (a, b) =>
-      Number(isWebAudioPlayer(a)) - Number(isWebAudioPlayer(b)) ||
-      getPlayerName(a).localeCompare(getPlayerName(b)),
-  );
-};
-
-const isWebAudioPlayer = (config: PlayerConfig) =>
-  config.provider === "sendspin";
-
-// watchers
-watch(
-  () => api.players,
-  (val) => {
-    if (val) loadItems();
-  },
-  { immediate: true },
-);
 </script>
-
-<style scoped>
-.players-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  padding: 20px 20px 6px 20px;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  align-self: flex-start;
-}
-
-.add-player-group-btn {
-  flex-shrink: 0;
-  align-self: flex-start;
-  margin-top: 0;
-}
-
-.players-header :deep(.filters-container) {
-  align-items: flex-start;
-}
-
-.players-header :deep(.filter-buttons) {
-  align-items: center;
-}
-
-@media (max-width: 960px) {
-  .players-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .header-actions {
-    width: 100%;
-    justify-content: space-between;
-    align-self: stretch;
-  }
-
-  .add-player-group-btn {
-    flex: 1;
-    align-self: stretch;
-    margin-top: 0;
-  }
-}
-
-@media (min-width: 961px) and (max-width: 1400px) {
-  .players-header {
-    flex-wrap: wrap;
-    align-items: flex-end;
-  }
-
-  .add-player-group-btn {
-    margin-top: 0;
-    align-self: flex-end;
-  }
-
-  .players-header :deep(.filters-container) {
-    align-items: flex-end;
-  }
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  text-align: center;
-  width: 100%;
-}
-
-.empty-icon {
-  color: rgba(var(--v-theme-on-surface), 0.3);
-  margin-bottom: 16px;
-}
-
-.empty-title {
-  font-size: 18px;
-  font-weight: 500;
-  color: rgba(var(--v-theme-on-surface), 0.7);
-  margin-bottom: 8px;
-}
-
-.empty-message {
-  font-size: 14px;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-  line-height: 1.4;
-}
-
-.players-list {
-  background: transparent;
-}
-
-.player-name {
-  font-weight: 500;
-  font-size: 16px;
-}
-
-.player-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.provider-name {
-  font-size: 14px;
-  color: rgba(var(--v-theme-on-surface), 0.7);
-}
-
-.protocol-chips {
-  display: inline-flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-
-@media (max-width: 960px) {
-  .protocol-chips {
-    display: none;
-  }
-}
-
-.player-status-icons {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.player-icon-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(var(--v-theme-primary), 0.15);
-}
-
-.player-disabled {
-  opacity: 0.6;
-}
-
-.player-unavailable {
-  opacity: 0.7;
-}
-
-.player-warning-inline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: rgb(var(--v-theme-warning));
-}
-
-.player-warning-text {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.missing-players-hint {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 16px 20px;
-  font-size: 13px;
-  color: rgba(var(--v-theme-on-surface), 0.5);
-}
-
-.hint-icon {
-  color: rgba(var(--v-theme-on-surface), 0.4);
-  flex-shrink: 0;
-}
-
-.hint-link {
-  color: rgb(var(--v-theme-primary));
-  text-decoration: none;
-}
-
-.hint-link:hover {
-  text-decoration: underline;
-}
-</style>

@@ -23,6 +23,8 @@ const queueItem = (path: string | undefined) =>
           path,
           provider: "filesystem_local--x",
           remotely_accessible: false,
+          // the server-issued id: the only way a local image is proxied now
+          proxy_id: "itemart",
         }
       : null,
     media_item: null,
@@ -35,9 +37,7 @@ describe("nowPlayingImageUrl", () => {
       queueItem("/music/a.flac"),
       256,
     );
-    expect(url).toContain("/imageproxy?path=");
-    expect(url).toContain("provider=filesystem_local--x");
-    expect(url).toContain("size=256");
+    expect(url).toBe("http://ma.test/imageproxy/itemart?size=256");
   });
 
   it("falls back to the player's url without a queue item or its image", () => {

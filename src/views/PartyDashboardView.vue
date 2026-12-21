@@ -8,6 +8,7 @@
       :opacity="visualizerOpacityPref"
       :player-id="store.activePlayer?.player_id"
       covered-when-fullscreen
+      :force-dark-palette="useLightChrome"
     />
     <!-- Blurred album art background: separate element so the browser can cache the texture -->
     <div
@@ -67,7 +68,9 @@
               @click="openGuestAccessDialog"
             >
               <WifiIcon :size="11" />
-              {{ $t("providers.party.guest_access_enabled") }}
+              <span class="max-md:sr-only">
+                {{ $t("providers.party.guest_access_enabled") }}
+              </span>
             </Badge>
             <Badge
               v-else
@@ -76,7 +79,9 @@
               @click="openGuestAccessDialog"
             >
               <WifiOff :size="11" />
-              {{ $t("providers.party.guest_access_disabled") }}
+              <span class="max-md:sr-only">
+                {{ $t("providers.party.guest_access_disabled") }}
+              </span>
             </Badge>
           </template>
 
@@ -90,7 +95,7 @@
             @click="toggleVisualizer"
           >
             <Droplet
-              :size="13"
+              class="size-[13px]"
               :fill="visualizerEnabledPref ? 'currentColor' : 'none'"
             />
           </Button>
@@ -103,7 +108,7 @@
             :aria-label="$t('tooltip.exit_fullscreen')"
             @click="goFullscreen(false)"
           >
-            <Minimize2 :size="13" />
+            <Minimize2 class="size-[13px]" />
           </Button>
 
           <!-- Non-fullscreen: actions -->
@@ -116,7 +121,7 @@
               :title="$t('tooltip.party_settings')"
               @click="goToSettings"
             >
-              <Settings :size="13" />
+              <Settings class="size-[13px]" />
             </Button>
             <ShowDashboardButton dashboard="party" />
             <Button
@@ -126,7 +131,7 @@
               :title="$t('tooltip.enter_fullscreen')"
               @click="goFullscreen(true)"
             >
-              <Maximize2 :size="13" />
+              <Maximize2 class="size-[13px]" />
             </Button>
           </template>
         </div>
@@ -198,7 +203,11 @@
       </template>
 
       <!-- Normal Mode -->
-      <template v-else>
+      <!-- on a phone it fills the space between the top bar and "Powered by" and scrolls -->
+      <div
+        v-else
+        class="contents [@media(max-width:768px)]:absolute [@media(max-width:768px)]:top-12 [@media(max-width:768px)]:right-2 [@media(max-width:768px)]:bottom-[calc(var(--party-player-bottom,0px)+2rem)] [@media(max-width:768px)]:left-2 [@media(max-width:768px)]:flex [@media(max-width:768px)]:flex-col [@media(max-width:768px)]:gap-1 [@media(max-width:768px)]:overflow-y-auto"
+      >
         <!-- QR Code and Lyrics -->
         <div
           v-show="qrAvailable || displayLyrics"
@@ -274,7 +283,7 @@
             />
           </TransitionGroup>
         </div>
-      </template>
+      </div>
     </div>
     <div
       class="absolute flex items-center gap-2 opacity-50 font-medium"
@@ -291,7 +300,7 @@
     <!-- Guest Access Toggle Dialog -->
     <AlertDialog v-model:open="showGuestAccessDialog">
       <AlertDialogContent class="sm:max-w-[480px]">
-        <AlertDialogHeader class="text-left">
+        <AlertDialogHeader>
           <AlertDialogTitle>
             {{
               qrAvailable
@@ -307,8 +316,8 @@
             }}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter class="flex-row justify-end">
-          <AlertDialogCancel class="mt-0">{{ $t("cancel") }}</AlertDialogCancel>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{{ $t("cancel") }}</AlertDialogCancel>
           <Button :disabled="guestAccessSaving" @click="toggleGuestAccess">
             {{
               qrAvailable
@@ -344,6 +353,7 @@ import { usePartyConfig } from "@/composables/usePartyConfig";
 import { useVisualizer } from "@/composables/visualizer/useVisualizer";
 import {
   ImageColorPalette,
+  getMediaItemImage,
   getMediaItemImageUrl,
   paletteFromServer,
 } from "@/helpers/utils";
@@ -712,10 +722,12 @@ const fetchQueueItems = async (force = false) => {
   }
 };
 
-// Album art URL for the blurred background element
+// Album art URL for the blurred background element. Resolved the same way as
+// the track cards, so a radio stream blurs its live artwork rather than the
+// station logo sitting on the queue item.
 const albumArtUrl = computed(() => {
-  if (!store.curQueueItem?.image) return "";
-  return getMediaItemImageUrl(store.curQueueItem.image) || "";
+  const img = getMediaItemImage(store.curQueueItem);
+  return img ? getMediaItemImageUrl(img) || "" : "";
 });
 
 // Gradient background style (used when album art is disabled, or as fallback)
@@ -1366,7 +1378,7 @@ watch(
   }
 
   .qr-section {
-    flex: 1 1 0;
+    flex: 1 0 auto;
     max-height: none;
   }
 
@@ -1386,11 +1398,17 @@ watch(
   }
 
   .track-stack {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
+  }
+
+  .empty-state {
+    padding: 1rem;
   }
 
   .empty-icon {
     font-size: 60px !important;
+    width: 60px;
+    height: 60px;
   }
 
   .empty-title {
@@ -1410,9 +1428,9 @@ watch(
   display: flex;
   flex-direction: column;
   padding-bottom: 0 !important;
-  /* total bottom offset for overlays (here, "Powered by"): the bars pinned to
-     the bottom of the screen + tailwind spacing-1 gap */
-  --party-player-bottom: calc(var(--bottom-bars-height) + 4px);
+  /* bottom offset for overlays (here, "Powered by"): the page already ends at
+     the player bar, so only the tailwind spacing-1 gap is left */
+  --party-player-bottom: 4px;
   /* the player bar runs the full width here, so there is no edge to line up
      with and the overlay keeps its own gap from the side */
   --party-player-right: 4px;

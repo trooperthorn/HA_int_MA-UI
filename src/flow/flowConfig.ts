@@ -3,6 +3,7 @@
 // it feeds, so the user describes it once: which player is the source, which
 // one carries the stream, which zones can hear it and on which input, and
 // which zones act together. Stored as a user preference.
+import { resolvePlayer } from "@/helpers/players";
 
 export type VolumeDisplay = "percent" | "raw";
 
@@ -143,6 +144,42 @@ export function normalizeFlowConfig(value: unknown): FlowConfig {
     groups,
     masters,
     optimistic_ttl: ttl,
+  };
+}
+
+const currentId = (playerId: string) =>
+  resolvePlayer(playerId)?.player_id ?? playerId;
+
+// a merge can leave two entries for one player; the one under the old id goes
+function withCurrentIds<T extends { player_id: string }>(entries: T[]): T[] {
+  const kept: T[] = [];
+  for (const entry of entries) {
+    const player_id = currentId(entry.player_id);
+    if (
+      player_id !== entry.player_id &&
+      [...entries, ...kept].some((other) => other.player_id === player_id)
+    ) {
+      continue;
+    }
+    kept.push({ ...entry, player_id });
+  }
+  return kept;
+}
+
+// The stored config keeps the id of a player that was later merged into
+// another one; this maps every id to the player that goes by it now. Reads the
+// live players, so the result is a new object whenever one of them changes.
+export function resolveFlowConfig(config: FlowConfig): FlowConfig {
+  return {
+    ...config,
+    input: config.input && currentId(config.input),
+    channel: config.channel && currentId(config.channel),
+    zones: withCurrentIds(config.zones),
+    groups: config.groups.map((group) => ({
+      ...group,
+      members: [...new Set(group.members.map(currentId))],
+    })),
+    masters: withCurrentIds(config.masters),
   };
 }
 

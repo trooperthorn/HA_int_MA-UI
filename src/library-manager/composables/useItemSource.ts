@@ -10,6 +10,8 @@ import { api } from "@/plugins/api";
 import {
   EventType,
   MediaType,
+  SortDirection,
+  SortField,
   type BackgroundTask,
   type EventMessage,
   type Track,
@@ -38,9 +40,7 @@ export type ItemFilter = LibraryFilter;
 // a track the library holds but whose tags are not good enough to file it
 export function needsEditing(track: Track): boolean {
   const album = track.album;
-  if (!album) return true;
-  if (!("year" in album) || !album.year) return true;
-  return !("artists" in album) || !album.artists || album.artists.length === 0;
+  return !album || !("year" in album) || !album.year;
 }
 
 const listOf = (values: string[] | undefined) =>
@@ -49,15 +49,33 @@ const listOf = (values: string[] | undefined) =>
 const idsOf = (values: number[] | undefined) =>
   values && values.length > 0 ? values : undefined;
 
+// the manager keeps a sort as one key ("name", "duration_desc"); the server
+// takes the field and the direction apart
+const SORT_FIELD_ALIASES: Record<string, SortField> = {
+  track_artist_name: SortField.ARTIST_NAME,
+  album_artist_name: SortField.ARTIST_NAME,
+};
+
+export function serverSort(sortBy: string): [SortField, SortDirection] {
+  const desc = sortBy.endsWith("_desc");
+  const key = desc ? sortBy.slice(0, -"_desc".length) : sortBy;
+  return [
+    SORT_FIELD_ALIASES[key] ?? (key as SortField),
+    desc ? SortDirection.DESC : SortDirection.ASC,
+  ];
+}
+
 async function fetchLibraryPage(
   filter: ItemFilter,
   limit: number,
   offset: number,
+  summary: boolean | undefined,
 ): Promise<GridItem[]> {
   const favorite = filter.favoritesOnly || undefined;
   const search = filter.search || undefined;
   const provider = listOf(filter.provider);
   const genre = idsOf(filter.genreIds);
+  const [sortField, sortDirection] = serverSort(filter.sortBy);
   switch (filter.mediaType) {
     case MediaType.ARTIST:
       return api.getLibraryArtists(
@@ -65,10 +83,14 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         filter.albumArtistsOnly || undefined,
         provider,
         genre,
+        undefined,
+        undefined,
+        summary,
       );
     case MediaType.ALBUM:
       return api.getLibraryAlbums(
@@ -76,10 +98,13 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         undefined,
         provider,
         genre,
+        undefined,
+        summary,
       );
     case MediaType.PLAYLIST:
       return api.getLibraryPlaylists(
@@ -87,9 +112,12 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         provider,
         genre,
+        undefined,
+        summary,
       );
     case MediaType.GENRE:
       return api.getLibraryGenres({
@@ -97,7 +125,8 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        order_by: filter.sortBy,
+        sort_field: sortField,
+        sort_direction: sortDirection,
         provider,
       });
     default:
@@ -106,9 +135,12 @@ async function fetchLibraryPage(
         search,
         limit,
         offset,
-        filter.sortBy,
+        sortField,
+        sortDirection,
         provider,
         genre,
+        undefined,
+        summary,
       );
   }
 }
@@ -160,6 +192,9 @@ export function filterKey(filter: ItemFilter): string {
 export interface ItemSourceOptions {
   // the background tasks, for the sync issues listing
   tasks?: Ref<BackgroundTask[]>;
+  // rows with genres, dates and popularity; the server's own listing rows
+  // leave those out, which is all a list of names needs
+  fullRows?: boolean;
 }
 
 export function useItemSource(
@@ -178,8 +213,10 @@ export function useItemSource(
   let generation = 0;
   const loadedPages = new Set<number>();
   const inFlight = new Map<number, Promise<void>>();
-  // files-to-edit: where the next raw library page starts
-  let rawOffset = 0;
+  // files-to-edit: where the next raw library page starts, and the matches
+  // found beyond the page they were found for
+  let walk = { offset: 0, matches: [] as GridItem[], done: false };
+  const summary = options.fullRows ? false : undefined;
   // the page that came back short, once one has
   let lastPage: number | undefined;
 
@@ -207,7 +244,8 @@ export function useItemSource(
     return current.mediaType === MediaType.ALBUM && !!current.artist;
   }
 
-  // listings the server returns whole rather than paged
+  // listings taken whole rather than paged: limit 0 asks for every row, the
+  // server stops at 500 without it
   function oneShotRequest(current: ItemFilter): Promise<GridItem[]> | null {
     if (current.scope === "issues") {
       const issues = collectSyncIssues(options.tasks?.value ?? []).filter(
@@ -221,7 +259,13 @@ export function useItemSource(
     if (current.scope === "browse") {
       // the ".." entry browses back up; the tree is the way up here
       return api
-        .browse(current.browsePath, store.activePlayerId)
+        .browse(
+          current.browsePath,
+          store.activePlayerId,
+          undefined,
+          undefined,
+          0,
+        )
         .then((items) =>
           items.filter(
             (item) =>
@@ -234,7 +278,14 @@ export function useItemSource(
       // narrows them here by name
       const { artist, album } = current;
       return api
-        .getPlaylistTracks(current.playlist.item_id, current.playlist.provider)
+        .getPlaylistTracks(
+          current.playlist.item_id,
+          current.playlist.provider,
+          undefined,
+          undefined,
+          undefined,
+          0,
+        )
         .then((items) =>
           items
             .filter(
@@ -253,13 +304,19 @@ export function useItemSource(
     }
     if (current.mediaType === MediaType.TRACK && current.album) {
       return api
-        .getAlbumTracks(current.album.item_id, current.album.provider)
+        .getAlbumTracks(
+          current.album.item_id,
+          current.album.provider,
+          false,
+          undefined,
+          0,
+        )
         .then((items) => sortBrowseTracksLocally(current, items));
     }
     if (current.mediaType === MediaType.TRACK && current.artist) {
       const { item_id, provider } = current.artist;
       return api
-        .getArtistTracks(item_id, provider)
+        .getArtistTracks(item_id, provider, undefined, undefined, 0)
         .then((items) =>
           // A library-scoped artist only returns tracks already in the
           // library (server-side, by design: music/artists/artist_tracks
@@ -267,7 +324,15 @@ export function useItemSource(
           // fall back to the cross-provider top-tracks listing so artists
           // whose albums are library items but whose individual tracks
           // aren't don't appear to have no songs at all.
-          items.length ? items : api.getArtistTopTracks(item_id, provider),
+          items.length
+            ? items
+            : api.getArtistTopTracks(
+                item_id,
+                provider,
+                undefined,
+                undefined,
+                0,
+              ),
         )
         .then((items) => sortBrowseTracksLocally(current, items));
     }
@@ -275,6 +340,9 @@ export function useItemSource(
       return api.getArtistAlbums(
         current.artist.item_id,
         current.artist.provider,
+        undefined,
+        undefined,
+        0,
       );
     }
     return null;
@@ -428,22 +496,26 @@ export function useItemSource(
   async function fetchFilesToEditPage(
     current: ItemFilter,
   ): Promise<GridItem[]> {
-    const collected: GridItem[] = [];
-    while (collected.length < TRACK_PAGE_SIZE) {
+    // a reload starts a walk of its own; this one keeps to its own state
+    const own = walk;
+    while (own.matches.length < TRACK_PAGE_SIZE && !own.done) {
       const raw = await api.getLibraryTracks(
         current.favoritesOnly || undefined,
         current.search || undefined,
         TRACK_PAGE_SIZE,
-        rawOffset,
-        current.sortBy,
+        own.offset,
+        ...serverSort(current.sortBy),
         listOf(current.provider),
         idsOf(current.genreIds),
+        undefined,
+        summary,
       );
-      rawOffset += raw.length;
-      for (const track of raw) if (needsEditing(track)) collected.push(track);
-      if (raw.length < TRACK_PAGE_SIZE) break;
+      if (own !== walk) return [];
+      own.offset += raw.length;
+      own.matches.push(...raw.filter(needsEditing));
+      own.done = raw.length < TRACK_PAGE_SIZE;
     }
-    return collected;
+    return own.matches.splice(0, TRACK_PAGE_SIZE);
   }
 
   function loadPage(offset: number): Promise<void> {
@@ -475,6 +547,7 @@ export function useItemSource(
         current,
         TRACK_PAGE_SIZE,
         page * TRACK_PAGE_SIZE,
+        summary,
       );
     }
 
@@ -600,6 +673,7 @@ export function useItemSource(
           current,
           LOAD_ALL_PAGE_SIZE,
           all.length,
+          summary,
         );
         if (forGeneration !== generation) return;
         all.push(...items);
@@ -623,7 +697,7 @@ export function useItemSource(
     generation += 1;
     loadedPages.clear();
     inFlight.clear();
-    rawOffset = 0;
+    walk = { offset: 0, matches: [], done: false };
     lastPage = undefined;
     rows.value = [];
     allLoaded.value = false;

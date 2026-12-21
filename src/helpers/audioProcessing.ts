@@ -15,6 +15,7 @@ import {
   Waves,
 } from "@lucide/vue";
 import {
+  ContentType,
   DSPFilterType,
   HighLowPassMode,
   type BalanceFilter,
@@ -32,6 +33,35 @@ import {
   type ToneControlFilter,
   type TransposeFilter,
 } from "@/plugins/api/interfaces";
+
+// the codecs the server counts as lossless (ContentType.is_lossless there)
+export const LOSSLESS_CODECS = new Set<string>([
+  ContentType.FLAC,
+  ContentType.ALAC,
+  ContentType.WAV,
+  ContentType.AIFF,
+  ContentType.DSF,
+  ContentType.WAVPACK,
+  ContentType.TAK,
+  ContentType.APE,
+  ContentType.TRUEHD,
+  ContentType.RA_144,
+  ContentType.PCM,
+  ContentType.PCM_S16LE,
+  ContentType.PCM_S24LE,
+  ContentType.PCM_S32LE,
+  ContentType.PCM_F32LE,
+  ContentType.PCM_F64LE,
+  ContentType.PCM_S16BE,
+  ContentType.PCM_S24BE,
+  ContentType.PCM_S32BE,
+  ContentType.PCM_BLURAY,
+  ContentType.PCM_DVD,
+  ContentType.DSD_LSBF,
+  ContentType.DSD_MSBF,
+  ContentType.DSD_LSBF_PLANAR,
+  ContentType.DSD_MSBF_PLANAR,
+]);
 
 export function sanitizeDSPPresetConfig(config: DSPConfig): DSPConfig {
   return {
@@ -59,6 +89,52 @@ export function areDSPSettingsEqual(
     left.output_gain === right.output_gain &&
     areDspFiltersEqual(left.filters, right.filters)
   );
+}
+
+// The address query that opens the DSP settings page on a stage.
+export const DSP_STAGE_QUERY_KEY = "stage";
+
+// A stage of the DSP settings page: the input gain, a filter's position or
+// the output gain.
+export type DSPStage = "input" | "output" | number;
+
+/**
+ * The position in a DSP config of a filter shown in the signal path, matched
+ * by its settings, since the signal path leaves out filters that do nothing.
+ *
+ * :param filters: The filters of the player's DSP config.
+ * :param filter: The filter the signal path shows.
+ * :param occurrence: How many identical filters the signal path shows before it.
+ * Returns undefined when the config holds no such filter, e.g. after an edit.
+ */
+export function dspFilterPosition(
+  filters: DSPFilter[],
+  filter: DSPFilter,
+  occurrence: number,
+): number | undefined {
+  let seen = 0;
+  for (const [position, candidate] of filters.entries()) {
+    if (!areDspFilterEqual(candidate, filter)) continue;
+    if (seen === occurrence) return position;
+    seen += 1;
+  }
+  return undefined;
+}
+
+/**
+ * The stage an address query names, when the DSP config has it.
+ *
+ * :param value: The query value.
+ * :param filterCount: The number of filters in the DSP config.
+ */
+export function parseDSPStage(
+  value: unknown,
+  filterCount: number,
+): DSPStage | undefined {
+  if (value === "input" || value === "output") return value;
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return undefined;
+  const position = Number(value);
+  return position < filterCount ? position : undefined;
 }
 
 // Display label for a filter type. A high/low-pass edits as itself, so it
@@ -108,14 +184,8 @@ export function dspFilterText(filter: DSPFilter): string {
   return text;
 }
 
-function areDspFiltersEqual(left: DSPFilter[], right: DSPFilter[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every((filter, index) => areDspFilterEqual(filter, right[index]))
-  );
-}
-
-function areDspFilterEqual(left: DSPFilter, right: DSPFilter): boolean {
+// Whether two filters have the same type and settings, on/off included.
+export function areDspFilterEqual(left: DSPFilter, right: DSPFilter): boolean {
   if (left.type !== right.type || left.enabled !== right.enabled) {
     return false;
   }
@@ -184,6 +254,13 @@ function areDspFilterEqual(left: DSPFilter, right: DSPFilter): boolean {
     return areCrossfeedFiltersEqual(left, right);
   }
   return false;
+}
+
+function areDspFiltersEqual(left: DSPFilter[], right: DSPFilter[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((filter, index) => areDspFilterEqual(filter, right[index]))
+  );
 }
 
 function areToneControlFiltersEqual(

@@ -2,11 +2,7 @@ import { MediaType } from "@/plugins/api/interfaces";
 
 // what a browser column can list; the user picks one per column
 export type BrowserFacet =
-  | "genre"
-  | "artist"
-  | "album_artist"
-  | "album"
-  | "playlist";
+  "genre" | "artist" | "album_artist" | "album" | "playlist";
 
 export interface BrowserFacetDef {
   id: BrowserFacet;

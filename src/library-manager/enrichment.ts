@@ -179,9 +179,7 @@ export interface ItemProvenance {
 }
 
 export type ArchivePlaybackPolicyMode =
-  | "prefer_local"
-  | "local_only"
-  | "prefer_spotify";
+  "prefer_local" | "local_only" | "prefer_spotify";
 
 export interface ArchivePlaybackPolicy {
   subscription_id: string;
@@ -220,8 +218,7 @@ export interface ArchivePlaybackPreview {
   projection_digest: string;
   requires_partial_consent: boolean;
   destination:
-    | (ArchiveDestination & { builtin_provider_instance?: string })
-    | null;
+    (ArchiveDestination & { builtin_provider_instance?: string }) | null;
 }
 
 export interface ArchivePlaybackStatus {
@@ -474,12 +471,7 @@ export interface ArchiveSyncJob {
   subscription_id: string;
   trigger: "manual" | "scheduled";
   state:
-    | "queued"
-    | "running"
-    | "succeeded"
-    | "failed"
-    | "cancelled"
-    | "interrupted";
+    "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -511,11 +503,7 @@ export interface ArchiveSyncStatus {
 }
 
 export type ArchiveMatchClassification =
-  | "unmatched"
-  | "candidate"
-  | "ambiguous"
-  | "approved"
-  | "rejected";
+  "unmatched" | "candidate" | "ambiguous" | "approved" | "rejected";
 
 export interface ArchiveMatchLocation {
   id: string;

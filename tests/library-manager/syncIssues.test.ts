@@ -6,7 +6,11 @@ import {
   syncIssuesKey,
 } from "@/library-manager/syncIssues";
 import type { MusicAssistantApi } from "@/plugins/api";
-import { TaskStatus, type BackgroundTask } from "@/plugins/api/interfaces";
+import {
+  MediaType,
+  TaskStatus,
+  type BackgroundTask,
+} from "@/plugins/api/interfaces";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { track } from "../fixtures/track";
 
@@ -60,6 +64,7 @@ const tags = "[music_assistant.tags]";
 
 const SAMPLE = syncTask({
   logs: [
+    // the server warns for the first untagged file of a folder only
     `${LOG} WARNING ${fs} Lorde/Melodrama/01 - Green Light.flac is missing ID3 tag [albumartist], using Various Artists as fallback`,
     `${LOG} WARNING ${fs} Lorde/Pure Heroine/01 - Tennis Court.flac is missing ID3 tag [albumartist], using Various Artists as fallback`,
     `${LOG} WARNING ${tags} Invalid replaygaintrackgain tag value: 'eplaygai' — could not convert string to float: 'eplaygai'`,
@@ -77,17 +82,13 @@ const SAMPLE = syncTask({
 });
 
 describe("collectSyncIssues", () => {
-  it("turns the sync task's log and failures into one issue per file", () => {
+  it("turns the sync task's log and failures into one issue per path", () => {
     const issues = collectSyncIssues([SAMPLE]);
     expect(
       issues.map((issue) => [issue.type, issue.path, issue.occurrences]),
     ).toEqual([
-      ["missing_tag:albumartist", "Lorde/Melodrama/01 - Green Light.flac", 1],
-      [
-        "missing_tag:albumartist",
-        "Lorde/Pure Heroine/01 - Tennis Court.flac",
-        1,
-      ],
+      ["missing_tag:albumartist", "Lorde/Melodrama", 1],
+      ["missing_tag:albumartist", "Lorde/Pure Heroine", 1],
       ["invalid_musicbrainz_id", "T.I/T.I. Vs. T.I.P/album.nfo", 1],
       ["cue_track_skipped", "Taylor Swift/1989/Taylor Swift - 1989.cue", 3],
       ["cue_audio_missing", "Aaron Lewis/Town Line/Town Line.cue", 1],
@@ -145,35 +146,57 @@ describe("loadSyncIssueRows", () => {
     mockGetTrack.mockReset();
   });
 
-  it("looks audio files up on their provider and gives the rest a placeholder", async () => {
-    mockGetTrack.mockImplementation(async (itemId) => {
-      if (itemId.endsWith("Green Light.flac")) {
-        return track({ item_id: "42", name: "Green Light" });
-      }
-      throw new Error("not found");
-    });
-
-    const rows = await loadSyncIssueRows(collectSyncIssues([SAMPLE]));
-
-    expect(mockGetTrack).toHaveBeenCalledWith(
-      "Lorde/Melodrama/01 - Green Light.flac",
-      "filesystem_local--fY5pwggS",
+  it("lists a missing tag as its folder, which can be browsed", async () => {
+    const rows = await loadSyncIssueRows(
+      collectSyncIssues([
+        syncTask({
+          logs: [
+            `${LOG} WARNING ${fs} Lorde/Melodrama/01 - Green Light.flac is missing ID3 tag [albumartist], using Lorde as fallback: only artist`,
+            `${LOG} WARNING ${fs} loose.flac is missing ID3 tag [albumartist], using Lorde as fallback: only artist`,
+          ],
+        }),
+      ]),
     );
-    // the nfo and cue sheets are never asked for
-    expect(mockGetTrack).toHaveBeenCalledTimes(3);
 
+    expect(mockGetTrack).not.toHaveBeenCalled();
     expect(rows[0]).toMatchObject({
-      item_id: "42",
-      name: "Green Light",
+      media_type: MediaType.FOLDER,
+      name: "Lorde/Melodrama",
+      provider: "filesystem_local--fY5pwggS",
+      path: "filesystem_local--fY5pwggS://Lorde/Melodrama",
       sync_issue: {
         type: "missing_tag:albumartist",
-        path: "Lorde/Melodrama/01 - Green Light.flac",
+        path: "Lorde/Melodrama",
+        message: expect.stringContaining("01 - Green Light.flac"),
         occurrences: 1,
       },
     });
-    // a lookup that fails still lists the file
+    // a file next to the folders files under the root of the source
     expect(rows[1]).toMatchObject({
-      name: "01 - Tennis Court.flac",
+      name: "Filesystem (local disk)",
+      path: "filesystem_local--fY5pwggS://",
+    });
+  });
+
+  it("looks audio files up on their provider and gives the rest a placeholder", async () => {
+    mockGetTrack.mockResolvedValueOnce(
+      track({ item_id: "42", name: "Broken" }),
+    );
+
+    const rows = await loadSyncIssueRows(collectSyncIssues([SAMPLE]));
+
+    // the nfo, the cue sheets and the folders are never asked for
+    expect(mockGetTrack).toHaveBeenCalledExactlyOnceWith(
+      "Broken/file.mp3",
+      "filesystem_local--fY5pwggS",
+    );
+    expect(rows[5]).toMatchObject({ item_id: "42", name: "Broken" });
+
+    // a lookup that fails still lists the file
+    mockGetTrack.mockRejectedValue(new Error("not found"));
+    const failed = await loadSyncIssueRows(collectSyncIssues([SAMPLE]));
+    expect(failed[5]).toMatchObject({
+      name: "file.mp3",
       is_playable: false,
       provider: "filesystem_local--fY5pwggS",
     });

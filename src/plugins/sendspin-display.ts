@@ -1,12 +1,16 @@
 import {
   SendspinCore,
   loadSendspinClientIdentity,
+  type ArtworkChannel,
   type ServerStateMetadata,
   type SendspinStorage,
 } from "@sendspin/sendspin-js";
 import { api } from "@/plugins/api";
 import { createSendspinConnection } from "@/plugins/sendspin-connection";
-import { SendspinArtworkFramer } from "@/plugins/sendspin-artwork";
+import {
+  SendspinArtworkFramer,
+  type ArtworkFrameEvent,
+} from "@/plugins/sendspin-artwork";
 
 export type DisplayConnectionState =
   | "connecting"
@@ -25,6 +29,7 @@ export interface DisplaySnapshot {
 }
 
 const DISPLAY_STORAGE_PREFIX = "frontend.sendspin_display.";
+const CLOCK_SYNC_POLL_MS = 50;
 
 /** A separate stable identity keeps a wall display from replacing this browser's audio player. */
 export function displayStorage(
@@ -43,17 +48,15 @@ export class SendspinDisplaySession {
   private connecting = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryDelayMs = 1000;
-  private readonly artworkFramer = new SendspinArtworkFramer("legacy");
-  private artworkChannels: Array<{
-    source: string;
-    format?: string;
-    width?: number;
-    height?: number;
-  }> = [];
+  private readonly artworkFramer = new SendspinArtworkFramer("announce-parts");
+  private artworkChannels: ArtworkChannel[] = [];
   private artworkPending = new Map<
     number,
     { timer: ReturnType<typeof setTimeout>; url: string | null }
   >();
+  // Complete images and cancels that arrived before the clock synced, in order.
+  private artworkHeld: ArtworkFrameEvent[] = [];
+  private artworkHeldTimer: ReturnType<typeof setTimeout> | null = null;
   readonly snapshot: DisplaySnapshot = {
     status: "disconnected",
     clientId: null,
@@ -75,6 +78,9 @@ export class SendspinDisplaySession {
 
   private clearArtwork(): void {
     this.artworkFramer.reset();
+    this.artworkHeld = [];
+    if (this.artworkHeldTimer !== null) clearTimeout(this.artworkHeldTimer);
+    this.artworkHeldTimer = null;
     for (const pending of this.artworkPending.values()) {
       clearTimeout(pending.timer);
       if (pending.url) URL.revokeObjectURL(pending.url);
@@ -86,14 +92,7 @@ export class SendspinDisplaySession {
     this.publish({ artworkUrls: [null, null] });
   }
 
-  private startArtworkStream(
-    channels: Array<{
-      source: string;
-      format?: string;
-      width?: number;
-      height?: number;
-    }>,
-  ): void {
+  private startArtworkStream(channels: ArtworkChannel[]): void {
     const artworkUrls = [...this.snapshot.artworkUrls];
     let changed = false;
     for (
@@ -107,6 +106,9 @@ export class SendspinDisplaySession {
       )
         continue;
       this.artworkFramer.resetChannel(channel);
+      this.artworkHeld = this.artworkHeld.filter(
+        (event) => event.channel !== channel,
+      );
       const pending = this.artworkPending.get(channel);
       if (pending) {
         clearTimeout(pending.timer);
@@ -126,40 +128,59 @@ export class SendspinDisplaySession {
     try {
       const event = this.artworkFramer.push(frame);
       if (!event) return;
-      const pending = this.artworkPending.get(event.channel);
-      if (pending) {
-        clearTimeout(pending.timer);
-        if (pending.url) URL.revokeObjectURL(pending.url);
-        this.artworkPending.delete(event.channel);
-      }
-      if (event.kind === "cancel") return;
-      const format = this.artworkChannels[event.channel]?.format;
-      const mime = format === "png" ? "image/png" : "image/jpeg";
-      const url = event.bytes.length
-        ? URL.createObjectURL(
-            new Blob([new Uint8Array(event.bytes)], { type: mime }),
-          )
-        : null;
-      const apply = () => {
-        this.artworkPending.delete(event.channel);
-        const artworkUrls = [...this.snapshot.artworkUrls];
-        const previous = artworkUrls[event.channel];
-        if (previous) URL.revokeObjectURL(previous);
-        artworkUrls[event.channel] = url;
-        this.publish({ artworkUrls });
-      };
-      const waitMs = Math.max(
-        0,
-        (event.timestampUs - core.getCurrentServerTimeUs()) / 1000,
-      );
-      if (waitMs <= 0) apply();
-      else {
-        const timer = setTimeout(apply, Math.min(waitMs, 2147483647));
-        this.artworkPending.set(event.channel, { timer, url });
-      }
+      this.artworkHeld.push(event);
+      this.releaseHeldArtwork(core);
     } catch (error) {
       this.publish({ error: `Invalid Sendspin artwork: ${String(error)}` });
       core.disconnect("restart");
+    }
+  }
+
+  /** Applies held events in arrival order once server time is known. */
+  private releaseHeldArtwork(core: SendspinCore): void {
+    // Until the first clock-sync burst ends, an image that is due cannot be
+    // told from one scheduled for the next track. The SDK has no callback for
+    // the end of that burst.
+    if (!core.timeSyncInfo.synced) {
+      this.artworkHeldTimer ??= setTimeout(() => {
+        this.artworkHeldTimer = null;
+        if (this.core === core && !this.stopped) this.releaseHeldArtwork(core);
+      }, CLOCK_SYNC_POLL_MS);
+      return;
+    }
+    const held = this.artworkHeld;
+    this.artworkHeld = [];
+    for (const event of held) this.scheduleArtwork(event, core);
+  }
+
+  private scheduleArtwork(event: ArtworkFrameEvent, core: SendspinCore): void {
+    const pending = this.artworkPending.get(event.channel);
+    if (pending) {
+      clearTimeout(pending.timer);
+      if (pending.url) URL.revokeObjectURL(pending.url);
+      this.artworkPending.delete(event.channel);
+    }
+    if (event.kind === "cancel") return;
+    const format = this.artworkChannels[event.channel]?.format;
+    const mime = format === "png" ? "image/png" : "image/jpeg";
+    const url = event.bytes.length
+      ? URL.createObjectURL(
+          new Blob([new Uint8Array(event.bytes)], { type: mime }),
+        )
+      : null;
+    const apply = () => {
+      this.artworkPending.delete(event.channel);
+      const artworkUrls = [...this.snapshot.artworkUrls];
+      const previous = artworkUrls[event.channel];
+      if (previous) URL.revokeObjectURL(previous);
+      artworkUrls[event.channel] = url;
+      this.publish({ artworkUrls });
+    };
+    const waitMs = (event.timestampUs - core.getCurrentServerTimeUs()) / 1000;
+    if (waitMs <= 0) apply();
+    else {
+      const timer = setTimeout(apply, Math.min(waitMs, 2147483647));
+      this.artworkPending.set(event.channel, { timer, url });
     }
   }
 
@@ -212,7 +233,6 @@ export class SendspinDisplaySession {
         webSocket: bridge as WebSocket,
         storage,
         supportedRoles: ["metadata@v1", "artwork@v1"],
-        artworkWireMode: "legacy",
         artworkChannels: [
           { source: "album", format: "jpeg", width: 640, height: 640 },
           { source: "artist", format: "jpeg", width: 320, height: 320 },
@@ -270,12 +290,9 @@ export class SendspinDisplaySession {
   }
 
   private async pair(core: SendspinCore): Promise<void> {
-    const pairingToken = core.pairingToken;
-    if (!pairingToken)
-      throw new Error("Display identity storage is unavailable");
     await api.sendCommand(
       "sendspin/pair_web_player",
-      { pairing_token: pairingToken },
+      { pairing_token: core.pairingToken },
       { suppressGlobalError: true },
     );
     if (this.core === core && !this.stopped)

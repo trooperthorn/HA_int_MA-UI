@@ -1,4 +1,5 @@
 import {
+  LOAD_ALL_PAGE_SIZE,
   TRACK_PAGE_SIZE,
   filterKey,
   useItemSource,
@@ -6,6 +7,8 @@ import {
 import type { LibraryFilter } from "@/library-manager/composables/useLibraryFilter";
 import {
   MediaType,
+  SortDirection,
+  SortField,
   type BackgroundTask,
   type Track,
 } from "@/plugins/api/interfaces";
@@ -25,6 +28,7 @@ const {
   mockGetArtistTracks,
   mockGetArtistTopTracks,
   mockGetAlbumTracks,
+  mockGetArtistAlbums,
   mockGetTrack,
   mockSubscribe,
   syncListeners,
@@ -33,6 +37,7 @@ const {
   mockGetArtistTracks: vi.fn<MusicAssistantApi["getArtistTracks"]>(),
   mockGetArtistTopTracks: vi.fn<MusicAssistantApi["getArtistTopTracks"]>(),
   mockGetAlbumTracks: vi.fn<MusicAssistantApi["getAlbumTracks"]>(),
+  mockGetArtistAlbums: vi.fn<MusicAssistantApi["getArtistAlbums"]>(),
   mockGetTrack: vi.fn<MusicAssistantApi["getTrack"]>(),
   mockGetLibraryTracks: vi.fn<MusicAssistantApi["getLibraryTracks"]>(),
   mockGetLibraryTracksCount:
@@ -56,6 +61,7 @@ vi.mock("@/plugins/api", () => {
     getArtistTracks: mockGetArtistTracks,
     getArtistTopTracks: mockGetArtistTopTracks,
     getAlbumTracks: mockGetAlbumTracks,
+    getArtistAlbums: mockGetArtistAlbums,
     getTrack: mockGetTrack,
     subscribe: mockSubscribe,
   };
@@ -121,13 +127,36 @@ describe("useItemSource", () => {
       undefined,
       TRACK_PAGE_SIZE,
       0,
-      "name",
+      SortField.NAME,
+      SortDirection.ASC,
+      undefined,
+      undefined,
       undefined,
       undefined,
     );
     expect(source.rows.value).toHaveLength(TRACK_PAGE_SIZE);
     expect(source.total.value).toBe(12418);
     expect(source.allLoaded.value).toBe(false);
+  });
+
+  it("splits the manager's sort key into the server's field and direction", async () => {
+    mockGetLibraryTracks.mockResolvedValue(page(0));
+    filter.value = { ...filter.value, sortBy: "track_artist_name_desc" };
+    scope.run(() => useItemSource(filter));
+    await flushPromises();
+
+    expect(mockGetLibraryTracks).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      TRACK_PAGE_SIZE,
+      0,
+      SortField.ARTIST_NAME,
+      SortDirection.DESC,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    );
   });
 
   it("loads the page an index falls in, once", async () => {
@@ -158,7 +187,10 @@ describe("useItemSource", () => {
       undefined,
       TRACK_PAGE_SIZE,
       0,
-      "name",
+      SortField.NAME,
+      SortDirection.ASC,
+      undefined,
+      undefined,
       undefined,
       undefined,
     );
@@ -385,8 +417,12 @@ describe("useItemSource", () => {
       undefined,
       TRACK_PAGE_SIZE,
       0,
-      "name",
+      SortField.NAME,
+      SortDirection.ASC,
       true,
+      undefined,
+      undefined,
+      undefined,
       undefined,
       undefined,
     );
@@ -407,7 +443,14 @@ describe("useItemSource", () => {
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
-    expect(mockBrowse).toHaveBeenCalledWith("spotify://tracks", "p1");
+    // limit 0: the server stops at 500 rows without it
+    expect(mockBrowse).toHaveBeenCalledWith(
+      "spotify://tracks",
+      "p1",
+      undefined,
+      undefined,
+      0,
+    );
     expect(source.rows.value).toHaveLength(5);
     expect(source.total.value).toBe(5);
     expect(source.allLoaded.value).toBe(true);
@@ -441,7 +484,14 @@ describe("useItemSource", () => {
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
-    expect(mockGetPlaylistTracks).toHaveBeenCalledWith("p1", "spotify--1");
+    expect(mockGetPlaylistTracks).toHaveBeenCalledWith(
+      "p1",
+      "spotify--1",
+      undefined,
+      undefined,
+      undefined,
+      0,
+    );
     expect(source.rows.value.map((row) => row.item_id)).toEqual(["t1"]);
     expect(source.allLoaded.value).toBe(true);
     expect(mockGetLibraryTracks).not.toHaveBeenCalled();
@@ -463,7 +513,13 @@ describe("useItemSource", () => {
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
-    expect(mockGetArtistTracks).toHaveBeenCalledWith("a1", "library");
+    expect(mockGetArtistTracks).toHaveBeenCalledWith(
+      "a1",
+      "library",
+      undefined,
+      undefined,
+      0,
+    );
     expect(source.rows.value.map((row) => row.name)).toEqual([
       "Apple",
       "Mango",
@@ -484,9 +540,40 @@ describe("useItemSource", () => {
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
-    expect(mockGetArtistTracks).toHaveBeenCalledWith("a1", "library");
-    expect(mockGetArtistTopTracks).toHaveBeenCalledWith("a1", "library");
+    expect(mockGetArtistTracks).toHaveBeenCalledWith(
+      "a1",
+      "library",
+      undefined,
+      undefined,
+      0,
+    );
+    expect(mockGetArtistTopTracks).toHaveBeenCalledWith(
+      "a1",
+      "library",
+      undefined,
+      undefined,
+      0,
+    );
     expect(source.rows.value.map((row) => row.item_id)).toEqual(["t1"]);
+  });
+
+  it("asks for every album of an artist", async () => {
+    mockGetArtistAlbums.mockResolvedValue([]);
+    filter.value = {
+      ...filter.value,
+      mediaType: MediaType.ALBUM,
+      artist: { item_id: "a1", provider: "library", name: "Muse" },
+    };
+    scope.run(() => useItemSource(filter));
+    await flushPromises();
+
+    expect(mockGetArtistAlbums).toHaveBeenCalledWith(
+      "a1",
+      "library",
+      undefined,
+      undefined,
+      0,
+    );
   });
 
   it("does not call top tracks when the artist already has in-library tracks", async () => {
@@ -544,7 +631,13 @@ describe("useItemSource", () => {
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
-    expect(mockGetAlbumTracks).toHaveBeenCalledWith("b1", "library");
+    expect(mockGetAlbumTracks).toHaveBeenCalledWith(
+      "b1",
+      "library",
+      false,
+      undefined,
+      0,
+    );
     expect(source.rows.value.map((row) => row.name)).toEqual([
       "Zebra",
       "Apple",
@@ -623,9 +716,6 @@ describe("useItemSource", () => {
   });
 
   it("lists the sync issues from the tasks and flags a changed log", async () => {
-    mockGetTrack.mockResolvedValue(
-      track({ item_id: "42", name: "Green Light" }),
-    );
     const tasks = ref<BackgroundTask[]>([
       {
         id: "music_sync_filesystem_local--1_track",
@@ -653,7 +743,9 @@ describe("useItemSource", () => {
     await flushPromises();
 
     expect(mockGetLibraryTracks).not.toHaveBeenCalled();
-    expect(source.rows.value.map((row) => row.item_id)).toEqual(["42"]);
+    expect(source.rows.value.map((row) => row.item_id)).toEqual([
+      "Lorde/Melodrama",
+    ]);
     expect(source.rows.value[0].sync_issue?.type).toBe(
       "missing_tag:albumartist",
     );
@@ -669,7 +761,7 @@ describe("useItemSource", () => {
     };
     await flushPromises();
     expect(source.rows.value.map((row) => row.name)).toEqual([
-      "Green Light",
+      "Lorde/Melodrama",
       "Town Line.cue",
     ]);
 
@@ -741,5 +833,63 @@ describe("useItemSource", () => {
     ]);
     expect(source.allLoaded.value).toBe(true);
     expect(source.total.value).toBe(3);
+  });
+
+  it("asks for full rows when the listing shows genres and dates", async () => {
+    mockGetLibraryTracks.mockImplementation(async (_f, _s, limit, offset) =>
+      page(offset ?? 0, Math.min(limit ?? 0, 450 - (offset ?? 0))),
+    );
+    const source = scope.run(() => useItemSource(filter, { fullRows: true }))!;
+    await flushPromises();
+    await source.loadAll();
+
+    // the first page and the whole listing; argument 10 is `summary`
+    expect(
+      mockGetLibraryTracks.mock.calls.map((call) => [call[2], call[9]]),
+    ).toEqual([
+      [TRACK_PAGE_SIZE, false],
+      [LOAD_ALL_PAGE_SIZE, false],
+    ]);
+  });
+
+  describe("files to edit in a mostly tagged library", () => {
+    // every fourth of 1000 tracks has its album and year
+    const library = page(0, 1000).map((item, index) =>
+      index % 4 === 0
+        ? track({
+            ...item,
+            album: { item_id: "b", name: "Album", year: 2001 } as never,
+          })
+        : item,
+    );
+    const wanted = library
+      .filter((_, index) => index % 4 !== 0)
+      .map((item) => item.item_id);
+    const ids = (rows: unknown[]) =>
+      (rows as Array<Track | undefined>).map((row) => row?.item_id);
+
+    beforeEach(() => {
+      mockGetLibraryTracks.mockImplementation(async (_f, _s, limit, offset) =>
+        library.slice(offset ?? 0, (offset ?? 0) + (limit ?? 0)),
+      );
+      filter.value = { ...filter.value, filesToEdit: true };
+    });
+
+    it("lists every match once across the pages", async () => {
+      const source = scope.run(() => useItemSource(filter))!;
+      await flushPromises();
+      while (!source.allLoaded.value) {
+        source.ensureLoaded(source.rows.value.length);
+        await flushPromises();
+      }
+      expect(ids(source.rows.value)).toEqual(wanted);
+    });
+
+    it("starts over when the listing is reloaded during a walk", async () => {
+      const source = scope.run(() => useItemSource(filter))!;
+      source.reload();
+      await flushPromises();
+      expect(ids(source.rows.value)).toEqual(wanted.slice(0, TRACK_PAGE_SIZE));
+    });
   });
 });

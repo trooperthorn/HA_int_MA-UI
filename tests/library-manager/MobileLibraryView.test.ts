@@ -4,7 +4,7 @@ import {
   handleMediaItemClick,
   handleMenuBtnClick,
 } from "@/helpers/media_item_actions";
-import { MediaType } from "@/plugins/api/interfaces";
+import { MediaType, SortDirection, SortField } from "@/plugins/api/interfaces";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -170,9 +170,15 @@ describe("MobileLibraryView", () => {
       undefined,
       100,
       0,
-      "timestamp_added_desc",
+      SortField.TIMESTAMP_ADDED,
+      SortDirection.DESC,
       true,
       undefined,
+      undefined,
+      undefined,
+      undefined,
+      // full rows: the short ones carry no dates to sort by
+      false,
     );
     // the album was added in 2026, the playlist played in 2023, the artist in 2020
     expect(names(wrapper)).toEqual(["Origin", "Party Lists", "Muse"]);
@@ -267,9 +273,13 @@ describe("MobileLibraryView", () => {
       undefined,
       100,
       0,
-      "timestamp_added_desc",
+      SortField.TIMESTAMP_ADDED,
+      SortDirection.DESC,
       undefined,
       "filesystem_local--1",
+      undefined,
+      undefined,
+      false,
     );
     expect(
       wrapper.findAll("[data-kind]").map((el) => el.attributes("data-kind")),

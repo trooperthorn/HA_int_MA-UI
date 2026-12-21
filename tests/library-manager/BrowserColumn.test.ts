@@ -75,8 +75,8 @@ const artist = {
   media_type: MediaType.ARTIST,
 };
 const rows = [
-  { item_id: "t1", provider: "library", name: "Citizen Erased" },
-  { item_id: "t2", provider: "library", name: "Bliss" },
+  { uri: "library://track/t1", provider: "library", name: "Citizen Erased" },
+  { uri: "library://track/t2", provider: "library", name: "Bliss" },
 ];
 
 const mountColumn = () =>
@@ -117,7 +117,10 @@ describe("BrowserColumn double-click playback", () => {
     browseTrackContext.value = { artist, rows: rows as never };
     await doubleClickArtist();
 
-    expect(mocks.playMedia).toHaveBeenCalledWith(rows, QueueOption.PLAY);
+    expect(mocks.playMedia).toHaveBeenCalledWith(
+      ["library://track/t1", "library://track/t2"],
+      QueueOption.PLAY,
+    );
     expect(mocks.forceAutoplayIfConfigured).toHaveBeenCalled();
     expect(mocks.handlePlayBtnClick).not.toHaveBeenCalled();
   });

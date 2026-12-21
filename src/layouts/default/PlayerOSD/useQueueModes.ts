@@ -1,8 +1,8 @@
 // Shared reactive state for the queue's "keep playing" behaviour — dynamic mode
 // (the queue refills itself from one or more dynamic sources, e.g. a radio
 // playlist) and autoplay (more tracks are appended when a finite queue runs
-// out). The fullscreen header controls and the queue mode banner both read
-// these, so the (mutually exclusive) logic lives in one place instead of being
+// out). The fullscreen header controls and the queue list both read these, so
+// the (mutually exclusive) logic lives in one place instead of being
 // duplicated per component.
 import api from "@/plugins/api";
 import { isQueueInfiniteStream } from "@/plugins/api/helpers";
@@ -27,11 +27,8 @@ export function useQueueModes() {
   );
 
   // Repeat one/all temporarily suppresses autoplay without changing the saved
-  // preference the server keeps for the queue. Older servers keep autoplay
-  // running during repeat, so the lock UI only shows when the server actually
-  // enforces it.
+  // preference the server keeps for the queue.
   const repeatLocked = computed(() => {
-    if (!api.supportsRepeatAutoplayLock) return false;
     const repeatMode = queue.value?.repeat_mode;
     return repeatMode === RepeatMode.ONE || repeatMode === RepeatMode.ALL;
   });

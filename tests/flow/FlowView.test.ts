@@ -31,7 +31,13 @@ vi.mock("@/plugins/store", async () => {
   };
 });
 
-vi.mock("vue-router", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("vue-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("vue-router")>()),
+  useRouter: () => ({ push: mocks.push }),
+}));
+
+// transitive imports reach for the app-wide translator
+vi.mock("@/plugins/i18n", () => ({ $t: (key: string) => key }));
 
 vi.mock("@/composables/userPreferences", async () => {
   const { computed } = await import("vue");
@@ -57,6 +63,7 @@ const player = (id: string, extra: Record<string, unknown> = {}) => ({
   volume_muted: false,
   supported_features: [PlayerFeature.VOLUME_SET, PlayerFeature.VOLUME_MUTE],
   source_list: [],
+  legacy_ids: [],
   extra_attributes: {},
   current_media: null,
   ...extra,
@@ -144,6 +151,74 @@ describe("FlowView", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("follows a player that was merged into another one", async () => {
+    const { api } = await import("@/plugins/api");
+    mocks.preferences = {
+      "flow.config": {
+        input: "old_cast",
+        channel: "old_cast",
+        feed_aliases: ["AUDIO2"],
+        zones: [
+          { player_id: "media_player.rx_main", name: "Great Room" },
+          // both entries are the kitchen after the merge
+          { player_id: "old_zone", name: "Old kitchen" },
+          { player_id: "media_player.zone_11", name: "Kitchen" },
+        ],
+        groups: [
+          {
+            id: "g",
+            name: "Downstairs",
+            members: ["old_zone", "media_player.zone_11"],
+          },
+        ],
+        masters: [{ player_id: "old_unit", name: "Unit" }],
+      },
+    };
+    api.players.cast.legacy_ids = ["old_cast"];
+    api.players["media_player.zone_11"].legacy_ids = ["old_zone"];
+    api.players.unit = player("unit", { legacy_ids: ["old_unit"] }) as never;
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain("flow.player_not_found");
+    expect(
+      wrapper
+        .findAll("[data-kind='zone']")
+        .map((tile) => tile.attributes("data-node-id")),
+    ).toEqual(["zone:media_player.rx_main", "zone:media_player.zone_11"]);
+
+    vi.useFakeTimers();
+    try {
+      await wrapper.find("[data-kind='group']").trigger("click");
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mocks.playerCommandPower).toHaveBeenCalledExactlyOnceWith(
+        "media_player.zone_11",
+        true,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the selection and the pending marks when a player changes", async () => {
+    const { api } = await import("@/plugins/api");
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.findAll("[data-kind='zone']")[1].trigger("click");
+    await wrapper.find("[data-kind='channel']").trigger("click");
+
+    api.players.cast.volume_level = 60;
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='clear-selection']").exists()).toBe(true);
+    expect(
+      wrapper
+        .findAll("[data-kind='zone']")[1]
+        .find(".flow-node__pending")
+        .exists(),
+    ).toBe(true);
   });
 
   it("traces a path on the channel and clears it again", async () => {

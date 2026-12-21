@@ -1,11 +1,14 @@
-import { computed, ComputedRef } from "vue";
+import { computed, ComputedRef, toRaw } from "vue";
 import { api, type CommandOptions } from "@/plugins/api";
 import { Scope } from "@/plugins/api/interfaces";
 import { authManager } from "@/plugins/auth";
 import { store } from "@/plugins/store";
+import { defaultShowActions } from "@/helpers/grid_size";
 
 export interface ItemsListingPreferences {
   viewMode?: string;
+  gridSize?: number;
+  showActions?: boolean;
   sortBy?: string;
   favoriteFilter?: boolean;
   libraryFilter?: boolean;
@@ -23,12 +26,14 @@ export interface ItemsListingPreferences {
 /**
  * Standalone helper — usable outside Vue component setup (e.g. composables).
  * Sets a single user preference key, deep-clones the value, and persists to the server.
+ * Says whether the server took it.
  */
 export async function setUserPreference(
   key: string,
   value: unknown,
-): Promise<void> {
-  await setUserPreferences({ [key]: value });
+  options?: CommandOptions,
+): Promise<boolean> {
+  return await setUserPreferences({ [key]: value }, options);
 }
 
 /**
@@ -55,6 +60,40 @@ export async function runAfterPreferenceWrites<T>(
   // something that went wrong is nothing for the next one to wait on forever
   pendingWrite = queued.catch(() => {});
   return await queued;
+}
+
+/**
+ * Bring the signed-in user up to date with the server's copy. Says whether the
+ * store holds that copy afterwards: not when the user could not be fetched, nor
+ * when another account was signed in meanwhile.
+ */
+export async function refreshCurrentUser(): Promise<boolean> {
+  // The refresh takes its turn among the preference writes: it waits for the ones on
+  // their way out and holds up the ones after it until it is in, so nothing is
+  // written from a snapshot older than the last write.
+  // It is about the account it was asked for: a copy fetched for a session that has
+  // since been signed out of must not land on whoever is signed in now.
+  const userId = store.currentUser?.user_id;
+  return await runAfterPreferenceWrites(async () => {
+    if (store.currentUser?.user_id !== userId) {
+      return false;
+    }
+    const userInfo = await api.getCurrentUserInfo();
+    if (!userInfo) {
+      return false;
+    }
+    if (store.currentUser?.user_id !== userId || userInfo.user_id !== userId) {
+      return false;
+    }
+    // an equal copy would give every preference a new identity and re-fire whatever
+    // watches one; the server hands the keys back in the order they were written
+    if (JSON.stringify(userInfo) === JSON.stringify(store.currentUser)) {
+      return true;
+    }
+    authManager.setCurrentUser(userInfo);
+    store.currentUser = userInfo;
+    return true;
+  });
 }
 
 /**
@@ -130,7 +169,9 @@ async function writeUserPreferences(
     // not sit there looking saved, nor ride along on the next write. Unless
     // something has been written since, which is nobody's to undo
     const latest = store.currentUser;
-    if (latest && latest.preferences === updatedPreferences) {
+    // the store hands the preferences back as a reactive proxy, so the write
+    // is told apart from a later one by the object underneath it
+    if (latest && toRaw(latest.preferences) === updatedPreferences) {
       latest.preferences = previousPreferences;
     }
     return false;
@@ -195,16 +236,48 @@ export function useUserPreferences() {
     key: keyof ItemsListingPreferences,
     value: ItemsListingPreferences[keyof ItemsListingPreferences],
   ): Promise<void> {
-    const storKey = `${path}.${itemtype}`;
-    const prefKey = `itemsListing.${storKey}`;
+    await setItemsListingPreferences(path, itemtype, { [key]: value });
+  }
 
-    const currentPrefs = getItemsListingPreferences(path, itemtype);
-    const updatedPrefs = {
-      ...currentPrefs.value,
-      [key]: value,
-    };
-
-    await setPreference(prefKey, updatedPrefs);
+  /**
+   * Set several ItemsListing preferences for a specific path/itemtype at once.
+   *
+   * The values are copied as they are now, since the listing goes on changing
+   * its own arrays, and merged onto the listing's settings as they stand when
+   * the write's turn comes, so saves made in quick succession all keep their
+   * change.
+   */
+  async function setItemsListingPreferences(
+    path: string,
+    itemtype: string,
+    values: Partial<ItemsListingPreferences>,
+  ): Promise<void> {
+    const prefKey = `itemsListing.${path}.${itemtype}`;
+    // a value set to undefined is kept here, so the merge below clears it
+    const snapshot = Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        value === undefined ? undefined : JSON.parse(JSON.stringify(value)),
+      ]),
+    );
+    await updateUserPreferences((current) => {
+      const listing = current[prefKey] as ItemsListingPreferences | undefined;
+      return {
+        ...current,
+        // and dropped from what is stored
+        [prefKey]: JSON.parse(
+          JSON.stringify({
+            // a compact view's hidden actions outlive its view mode
+            ...("viewMode" in values &&
+            !defaultShowActions(listing?.viewMode, itemtype)
+              ? { showActions: false }
+              : {}),
+            ...listing,
+            ...snapshot,
+          }),
+        ),
+      };
+    });
   }
 
   return {
@@ -213,6 +286,7 @@ export function useUserPreferences() {
     setPreference,
     getItemsListingPreferences,
     setItemsListingPreference,
+    setItemsListingPreferences,
   };
 }
 
@@ -267,7 +341,10 @@ function pruneProviderFilters(
     if (key.startsWith("itemsListing.")) {
       const value = preferences[key] as ItemsListingPreferences | undefined;
       if (!value || !Array.isArray(value.providerFilter)) continue;
-      const pruned = value.providerFilter.filter((id) => configuredIds.has(id));
+      // "library" is a listing's own library option, not a provider instance
+      const pruned = value.providerFilter.filter(
+        (id) => id === "library" || configuredIds.has(id),
+      );
       if (pruned.length === value.providerFilter.length) continue;
       changed = true;
       const next: ItemsListingPreferences = { ...value };

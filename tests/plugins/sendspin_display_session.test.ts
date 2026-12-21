@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => {
     connect: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
     onConnectionClose?: () => void;
+    timeSyncInfo: { synced: boolean };
     onArtworkStreamStart?: (config: {
       channels: Array<{ source: string; format: string }>;
     }) => void;
@@ -31,6 +32,7 @@ vi.mock("@sendspin/sendspin-js", () => ({
     clientId = "display-client";
     pairingToken = "display-token";
     isConnected = true;
+    timeSyncInfo = { synced: true };
     onConnectionClose?: () => void;
     connect = vi.fn(async () => undefined);
     disconnect = vi.fn();
@@ -51,6 +53,20 @@ import {
   SendspinDisplaySession,
   displayStorage,
 } from "@/plugins/sendspin-display";
+
+// The current artwork wire (aiosendspin models/artwork.py): a 14-byte
+// announce of type, flags, timestamp_us and total_size, then part messages.
+function announce(channel: number, timestampUs: bigint, size: number) {
+  const frame = new Uint8Array(14);
+  const view = new DataView(frame.buffer);
+  frame[0] = 8 + channel;
+  frame[1] = 0x02;
+  view.setBigInt64(2, timestampUs, false);
+  view.setUint32(10, size, false);
+  return frame;
+}
+const part = (channel: number, bytes: number[]) =>
+  new Uint8Array([8 + channel, 0, ...bytes]);
 
 const storageValues = new Map<string, string>();
 const storage = {
@@ -95,7 +111,10 @@ describe("Sendspin browser display", () => {
     expect(mocks.connection).toHaveBeenCalledWith("display-client");
     const core = mocks.instances[0];
     expect(core.config.supportedRoles).toEqual(["metadata@v1", "artwork@v1"]);
-    expect(core.config.artworkWireMode).toBe("legacy");
+    expect(core.config.artworkChannels).toEqual([
+      { source: "album", format: "jpeg", width: 640, height: 640 },
+      { source: "artist", format: "jpeg", width: 320, height: 320 },
+    ]);
     expect(core.config.unpairedAccess).toBe(false);
     expect(core.config.productName).toBe("Music Assistant Display");
     expect(mocks.sendCommand).toHaveBeenCalledWith(
@@ -154,11 +173,11 @@ describe("Sendspin browser display", () => {
     core.onArtworkStreamStart?.({
       channels: [{ source: "album", format: "jpeg" }],
     });
-    const frame = new Uint8Array(11);
-    frame[0] = 8;
-    new DataView(frame.buffer).setBigInt64(1, 600_000n, false);
-    frame.set([0xff, 0xd8], 9);
-    core.onArtworkFrame?.(frame);
+    core.onArtworkFrame?.(announce(0, 600_000n, 3));
+    core.onArtworkFrame?.(part(0, [0xff, 0xd8]));
+    expect(createObjectURL).not.toHaveBeenCalled();
+    core.onArtworkFrame?.(part(0, [0xd9]));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(session.snapshot.artworkUrls[0]).toBeNull();
     vi.advanceTimersByTime(99);
     expect(session.snapshot.artworkUrls[0]).toBeNull();
@@ -168,6 +187,103 @@ describe("Sendspin browser display", () => {
     expect(session.snapshot.artworkUrls[0]).toBeNull();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:album-art");
     session.stop();
+  });
+
+  it("drops a scheduled image on cancel and clears a channel on an empty announce", async () => {
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn(() => "blob:album-art");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    const session = new SendspinDisplaySession(() => undefined);
+    await session.start();
+    const core = mocks.instances[0];
+    core.onArtworkStreamStart?.({
+      channels: [{ source: "album", format: "jpeg" }],
+    });
+    core.onArtworkFrame?.(announce(0, 500_000n, 1));
+    core.onArtworkFrame?.(part(0, [1]));
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:album-art");
+    // a scheduled replacement, cancelled before it is due
+    core.onArtworkFrame?.(announce(0, 600_000n, 1));
+    core.onArtworkFrame?.(part(0, [2]));
+    core.onArtworkFrame?.(new Uint8Array([8, 0x01]));
+    vi.advanceTimersByTime(200);
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:album-art");
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+    // total_size 0 clears the channel
+    core.onArtworkFrame?.(announce(0, 500_000n, 0));
+    expect(session.snapshot.artworkUrls[0]).toBeNull();
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+    session.stop();
+  });
+
+  /** A session whose clock has not synced, holding the current and the next cover. */
+  async function unsyncedSession() {
+    vi.useFakeTimers();
+    let serial = 0;
+    vi.stubGlobal("URL", {
+      createObjectURL: vi.fn(() => `blob:image-${++serial}`),
+      revokeObjectURL: vi.fn(),
+    });
+    const session = new SendspinDisplaySession(() => undefined);
+    await session.start();
+    const core = mocks.instances[0];
+    core.timeSyncInfo.synced = false;
+    core.onArtworkStreamStart?.({
+      channels: [{ source: "album", format: "jpeg" }],
+    });
+    core.onArtworkFrame?.(announce(0, 400_000n, 1));
+    core.onArtworkFrame?.(part(0, [1]));
+    core.onArtworkFrame?.(announce(0, 5_500_000n, 1));
+    core.onArtworkFrame?.(part(0, [2]));
+    return { session, core };
+  }
+
+  it("holds images until the clock syncs, then shows only the one that is due", async () => {
+    const { session, core } = await unsyncedSession();
+    vi.advanceTimersByTime(1000);
+    expect(session.snapshot.artworkUrls[0]).toBeNull();
+    core.timeSyncInfo.synced = true;
+    vi.advanceTimersByTime(50);
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:image-1");
+    vi.advanceTimersByTime(4999);
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:image-1");
+    vi.advanceTimersByTime(1);
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:image-2");
+    session.stop();
+  });
+
+  it("cancels only the scheduled image, before and after the clock syncs", async () => {
+    const { session, core } = await unsyncedSession();
+    core.onArtworkFrame?.(new Uint8Array([8, 0x01]));
+    core.onArtworkFrame?.(announce(0, 5_500_000n, 1));
+    core.onArtworkFrame?.(part(0, [3]));
+    core.timeSyncInfo.synced = true;
+    // arrives before the next look at the clock; what was held goes first
+    core.onArtworkFrame?.(new Uint8Array([8, 0x01]));
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:image-1");
+    vi.advanceTimersByTime(10_000);
+    expect(session.snapshot.artworkUrls[0]).toBe("blob:image-1");
+    session.stop();
+  });
+
+  it("drops held images when their channel changes or the stream ends", async () => {
+    const { session, core } = await unsyncedSession();
+    core.onArtworkStreamStart?.({
+      channels: [{ source: "album", format: "png" }],
+    });
+    core.timeSyncInfo.synced = true;
+    vi.advanceTimersByTime(10_000);
+    expect(session.snapshot.artworkUrls[0]).toBeNull();
+    core.timeSyncInfo.synced = false;
+    core.onArtworkFrame?.(announce(0, 400_000n, 1));
+    core.onArtworkFrame?.(part(0, [3]));
+    core.onArtworkStreamEnd?.();
+    core.timeSyncInfo.synced = true;
+    vi.advanceTimersByTime(10_000);
+    expect(session.snapshot.artworkUrls[0]).toBeNull();
+    session.stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("retains an unchanged artwork channel when the other channel is reconfigured", async () => {
@@ -186,15 +302,10 @@ describe("Sendspin browser display", () => {
         { source: "artist", format: "jpeg" },
       ],
     });
-    const frame = (channel: number) => {
-      const bytes = new Uint8Array(10);
-      bytes[0] = 8 + channel;
-      new DataView(bytes.buffer).setBigInt64(1, 500_000n, false);
-      bytes[9] = channel;
-      return bytes;
-    };
-    core.onArtworkFrame?.(frame(0));
-    core.onArtworkFrame?.(frame(1));
+    for (const channel of [0, 1]) {
+      core.onArtworkFrame?.(announce(channel, 500_000n, 1));
+      core.onArtworkFrame?.(part(channel, [channel]));
+    }
     expect(session.snapshot.artworkUrls).toEqual([
       "blob:image-1",
       "blob:image-2",

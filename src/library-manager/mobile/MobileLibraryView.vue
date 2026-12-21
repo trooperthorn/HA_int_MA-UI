@@ -185,6 +185,8 @@ import { getListItemProviderIconDomain } from "@/plugins/api/helpers";
 import {
   MediaType,
   ProviderType,
+  SortDirection,
+  SortField,
   type MediaItemType,
 } from "@/plugins/api/interfaces";
 import { eventbus } from "@/plugins/eventbus";
@@ -500,7 +502,8 @@ function toggleLayout() {
 // ---- loading -----------------------------------------------------------------
 
 function loadKind(kind: Kind): Promise<LibraryItem[]> {
-  const order = "timestamp_added_desc";
+  const order = SortField.TIMESTAMP_ADDED;
+  const direction = SortDirection.DESC;
   const provider = source.value;
   switch (kind) {
     case "playlists":
@@ -510,7 +513,11 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         PER_KIND,
         0,
         order,
+        direction,
         provider,
+        undefined,
+        undefined,
+        false,
       );
     case "podcasts":
       return api.getLibraryPodcasts(
@@ -519,7 +526,11 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         PER_KIND,
         0,
         order,
+        direction,
         provider,
+        undefined,
+        undefined,
+        false,
       );
     case "audiobooks":
       return api.getLibraryAudiobooks(
@@ -528,7 +539,12 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         PER_KIND,
         0,
         order,
+        direction,
         provider,
+        undefined,
+        undefined,
+        undefined,
+        false,
       ) as Promise<LibraryItem[]>;
     case "albums":
       return api.getLibraryAlbums(
@@ -537,8 +553,12 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         PER_KIND,
         0,
         order,
+        direction,
         undefined,
         provider,
+        undefined,
+        undefined,
+        false,
       );
     case "artists":
       return api.getLibraryArtists(
@@ -547,8 +567,13 @@ function loadKind(kind: Kind): Promise<LibraryItem[]> {
         PER_KIND,
         0,
         order,
+        direction,
         true,
         provider,
+        undefined,
+        undefined,
+        undefined,
+        false,
       );
   }
 }

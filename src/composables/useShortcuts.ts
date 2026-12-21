@@ -1,5 +1,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  keepOwnFavorite,
+  setFavoriteState,
+  subscribeOwnFavorites,
+} from "@/helpers/favorites";
+import { embeddedProviderDomains } from "@/helpers/provider_domain";
 import { api } from "@/plugins/api";
+import { ApiCommandError } from "@/plugins/api/errors";
 import type {
   Album,
   Artist,
@@ -21,14 +28,7 @@ import {
 import { store } from "@/plugins/store";
 
 export type ShortcutItem =
-  | Playlist
-  | Artist
-  | Album
-  | Track
-  | Radio
-  | Podcast
-  | Audiobook
-  | Genre;
+  Playlist | Artist | Album | Track | Radio | Podcast | Audiobook | Genre;
 
 const SUPPORTED_TYPES = new Set([
   MediaType.PLAYLIST,
@@ -42,6 +42,8 @@ const SUPPORTED_TYPES = new Set([
 ]);
 
 const PREF_KEY = "sidebar.shortcuts";
+// the server's MediaNotFoundError
+const MEDIA_NOT_FOUND_ERROR_CODE = 2;
 export const MAX_SHORTCUTS = 50;
 
 interface ParsedShortcutUri {
@@ -115,14 +117,17 @@ function getShortcutIdentities(
     },
   ];
 
-  // Also match the provider domain form for instance-based provider ids.
-  const baseProvider = safeDecode(item.provider.split("--")[0]);
-  if (baseProvider && baseProvider !== safeDecode(item.provider)) {
-    identities.push({
-      provider: baseProvider,
-      mediaType: item.media_type,
-      itemId: safeDecode(item.item_id),
-    });
+  // Also match the provider domain form for instance-based provider ids; a converted
+  // source by the domain it had as well as the one it now has.
+  for (const domain of embeddedProviderDomains(item.provider)) {
+    const baseProvider = safeDecode(domain);
+    if (baseProvider && baseProvider !== safeDecode(item.provider)) {
+      identities.push({
+        provider: baseProvider,
+        mediaType: item.media_type,
+        itemId: safeDecode(item.item_id),
+      });
+    }
   }
 
   if ("provider_mappings" in item && Array.isArray(item.provider_mappings)) {
@@ -133,11 +138,18 @@ function getShortcutIdentities(
         itemId: safeDecode(mapping.item_id),
       });
       // Some URIs store provider domain instead of provider instance.
-      identities.push({
-        provider: safeDecode(mapping.provider_domain),
-        mediaType: item.media_type,
-        itemId: safeDecode(mapping.item_id),
-      });
+      const domains = new Set([
+        mapping.provider_domain,
+        // A converted source also by the domain its id names.
+        ...embeddedProviderDomains(mapping.provider_instance),
+      ]);
+      for (const domain of domains) {
+        identities.push({
+          provider: safeDecode(domain),
+          mediaType: item.media_type,
+          itemId: safeDecode(mapping.item_id),
+        });
+      }
     }
   }
 
@@ -195,12 +207,6 @@ export function isShortcutItem(
 
 function _getPinnedUris(): string[] {
   return (store.currentUser?.preferences?.[PREF_KEY] as string[]) ?? [];
-}
-
-export function isShortcutPinned(uri: string): boolean {
-  return _getPinnedUris().some((pinnedUri) =>
-    isSameShortcutUri(pinnedUri, uri),
-  );
 }
 
 export function isShortcutCapReached(): boolean {
@@ -356,8 +362,14 @@ export function useShortcuts() {
           // Item explicitly gone (null / unsupported type) — prune.
           prunedUris.push(uri);
         }
+      } else if (
+        result.reason instanceof ApiCommandError &&
+        result.reason.error_code === MEDIA_NOT_FOUND_ERROR_CODE
+      ) {
+        // Gone on the server without a delete event that matched this pin.
+        prunedUris.push(uri);
       }
-      // rejected = network/transport error — keep URI pinned, don't prune.
+      // other rejections (provider unavailable, transport) — keep URI pinned.
     });
 
     resolvedItems.value = results;
@@ -373,12 +385,6 @@ export function useShortcuts() {
     }
   }
 
-  function isPinned(uri: string): boolean {
-    return pinnedUris.value.some((pinnedUri) =>
-      isSameShortcutUri(pinnedUri, uri),
-    );
-  }
-
   async function pinItem(item: ShortcutItem) {
     const maUri = getShortcutUri(item);
     const alreadyPinned = pinnedUris.value.some((pinnedUri) =>
@@ -389,16 +395,6 @@ export function useShortcuts() {
     // Add immediately for instant sidebar feedback; watch won't re-add (already present)
     resolvedItems.value = [...resolvedItems.value, item];
     await setPreference(PREF_KEY, [...pinnedUris.value, maUri]);
-  }
-
-  async function unpinItem(uri: string) {
-    resolvedItems.value = resolvedItems.value.filter(
-      (item) => !isUriMatchingItem(uri, item),
-    );
-    await setPreference(
-      PREF_KEY,
-      pinnedUris.value.filter((u) => !isSameShortcutUri(u, uri)),
-    );
   }
 
   // React to external changes (e.g. pinShortcutStandalone from the context menu)
@@ -435,6 +431,7 @@ export function useShortcuts() {
   });
 
   let _unsubscribeUpdated: (() => void) | undefined;
+  let _unsubscribeFavorites: (() => void) | undefined;
   let unmounted = false;
 
   onMounted(async () => {
@@ -457,15 +454,27 @@ export function useShortcuts() {
           evt.data &&
           SUPPORTED_TYPES.has((evt.data as ShortcutItem).media_type)
         ) {
-          resolvedItems.value[idx] = evt.data as ShortcutItem;
+          resolvedItems.value[idx] = keepOwnFavorite(
+            evt.data as ShortcutItem,
+            resolvedItems.value[idx],
+          );
         }
       },
     );
+
+    // the user's own like or dislike, wherever they made it
+    _unsubscribeFavorites = subscribeOwnFavorites((update) => {
+      setFavoriteState(
+        resolvedItems.value.find((item) => isUriMatchingItem(update.uri, item)),
+        update.favorite,
+      );
+    });
   });
 
   onUnmounted(() => {
     unmounted = true;
     _unsubscribeUpdated?.();
+    _unsubscribeFavorites?.();
   });
 
   return {
@@ -485,8 +494,6 @@ export function useShortcuts() {
     }),
     isLoading,
     pinnedCount: computed(() => pinnedUris.value.length),
-    isPinned,
     pinItem,
-    unpinItem,
   };
 }

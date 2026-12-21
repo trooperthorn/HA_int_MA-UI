@@ -8,6 +8,7 @@ import {
 } from "@/plugins/api/interfaces";
 import { formatDuration, getArtistsString } from "@/helpers/utils";
 import { getListItemProviderIconDomain } from "@/plugins/api/helpers";
+import { albumArtistsText } from "./albumArtists";
 import type { FilterScope } from "./composables/useLibraryFilter";
 
 // what a sync issues row carries about the failure that listed it
@@ -236,7 +237,7 @@ export const TRACK_COLUMNS: readonly TrackColumn[] = [
     defaultVisible: false,
     text: (item) => {
       const album = albumOf(item);
-      return album && "artists" in album ? getArtistsString(album.artists) : "";
+      return album ? albumArtistsText(album) : "";
     },
     sortThen: byAlbumThenDiscAndTrack,
   },

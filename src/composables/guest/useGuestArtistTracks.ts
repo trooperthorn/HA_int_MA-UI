@@ -27,7 +27,13 @@ export function useGuestArtistTracks() {
 
     try {
       // Use the artist's own identity so a library artist returns its in-library tracks.
-      let tracks = await api.getArtistTracks(artist.item_id, artist.provider);
+      let tracks = await api.getArtistTracks(
+        artist.item_id,
+        artist.provider,
+        undefined,
+        undefined,
+        0,
+      );
       if (currentRequestId !== requestId) return;
       // Most streaming providers offer no full artist tracks listing.
       if (!tracks.length) {

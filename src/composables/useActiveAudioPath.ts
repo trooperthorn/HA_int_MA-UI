@@ -1,11 +1,12 @@
 import { computed } from "vue";
 import { resolveExternalSource } from "@/composables/externalSource";
-import { sourceProviderId } from "@/composables/nowPlayingSource";
+import { sourceProviderId } from "@/helpers/provider_domain";
 import { store } from "@/plugins/store";
 import {
   AudioNormalizationMeasurementSource,
   type AudioProcessingChain,
   CrossfadeMode,
+  type ItemMapping,
   MediaType,
   type StreamDetails,
   VolumeNormalizationMode,
@@ -19,6 +20,10 @@ export interface ActiveAudioPath {
   crossfadeIntent?: CrossfadeMode;
   // whether this came from the active queue item or a live external source
   kind: "queue" | "source";
+  // the queue the audio plays through, absent for a live external source
+  queueId?: string;
+  // the album, playlist or other item the queue item was played from
+  container?: ItemMapping;
 }
 
 /**
@@ -39,7 +44,9 @@ export function useActiveAudioPath() {
   );
   const queueCrossfadeIntent = computed<CrossfadeMode>(() => {
     const queue = store.activePlayerQueue;
-    if (!queue?.crossfade_enabled) return CrossfadeMode.DISABLED;
+    // a queue keeps crossfade on where its player can not crossfade, and plays without it
+    if (!queue?.crossfade_enabled || queue.crossfade_available === false)
+      return CrossfadeMode.DISABLED;
     return queue.smart_fades_active
       ? CrossfadeMode.SMART_CROSSFADE
       : CrossfadeMode.STANDARD_CROSSFADE;
@@ -69,6 +76,8 @@ export function useActiveAudioPath() {
         streamDetails: queueStreamDetails.value,
         audioProcessing: queueAudioProcessing.value,
         crossfadeIntent: queueCrossfadeIntent.value,
+        queueId: store.activePlayerQueue?.queue_id,
+        container: store.curQueueItem?.origin?.container ?? undefined,
       };
     }
     const source = sourceAudio.value;

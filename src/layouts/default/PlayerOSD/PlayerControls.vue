@@ -5,11 +5,15 @@
       v-if="visibleComponents && visibleComponents.shuffle?.isVisible"
       class="player-controls-elements"
     >
+      <SkipBtn
+        v-if="showSkip"
+        :player-queue="store.activePlayerQueue"
+        direction="back"
+      />
       <ShuffleBtn
+        v-else
         :player="store.activePlayer"
         :player-queue="store.activePlayerQueue"
-        class="media-controls-item"
-        :icon="visibleComponents.shuffle.icon"
       />
     </div>
     <!-- prev button -->
@@ -20,8 +24,6 @@
       <PreviousBtn
         :player="store.activePlayer"
         :player-queue="store.activePlayerQueue"
-        class="media-controls-item"
-        :icon="visibleComponents.previous.icon"
       />
     </div>
     <!-- play/pause button -->
@@ -32,9 +34,9 @@
       <PlayBtn
         :player="store.activePlayer"
         :player-queue="store.activePlayerQueue"
-        class="media-controls-item"
-        :icon="visibleComponents.play.icon"
+        :class="visibleComponents.play.buttonClass"
         :size="visibleComponents.play.size"
+        :spinner-gap="visibleComponents.play.spinnerGap"
       />
     </div>
     <!-- next button -->
@@ -45,9 +47,6 @@
       <NextBtn
         :player="store.activePlayer"
         :player-queue="store.activePlayerQueue"
-        :icon="visibleComponents.next.icon"
-        static-height="24px"
-        static-width="24px"
       />
     </div>
     <!-- repeat button -->
@@ -55,50 +54,53 @@
       v-if="visibleComponents && visibleComponents.repeat?.isVisible"
       class="player-controls-elements"
     >
+      <SkipBtn
+        v-if="showSkip"
+        :player-queue="store.activePlayerQueue"
+        direction="forward"
+      />
       <RepeatBtn
+        v-else
         :player="store.activePlayer"
         :player-queue="store.activePlayerQueue"
-        :icon="visibleComponents.repeat.icon"
-        static-height="24px"
-        static-width="24px"
       />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { IconProps } from "@/components/Icon.vue";
+import { useSkipControls } from "@/composables/useSkipControls";
 import RepeatBtn from "@/layouts/default/PlayerOSD/PlayerControlBtn/RepeatBtn.vue";
 import { store } from "@/plugins/store";
 import NextBtn from "./PlayerControlBtn/NextBtn.vue";
 import PlayBtn from "./PlayerControlBtn/PlayBtn.vue";
 import PreviousBtn from "./PlayerControlBtn/PreviousBtn.vue";
 import ShuffleBtn from "./PlayerControlBtn/ShuffleBtn.vue";
+import SkipBtn from "./PlayerControlBtn/SkipBtn.vue";
 
 // properties
 export interface Props {
   visibleComponents?: {
     repeat?: {
       isVisible?: boolean;
-      icon?: IconProps;
     };
     shuffle?: {
       isVisible?: boolean;
-      icon?: IconProps;
     };
     play?: {
       isVisible?: boolean;
-      icon?: IconProps;
-      /** glyph size in px; the button box comes from `icon` */
+      /** classes for the button box, such as its size */
+      buttonClass?: string;
+      /** glyph size in px */
       size?: number;
+      /** space in px between the button's edge and the loading ring */
+      spinnerGap?: number;
     };
     previous?: {
       isVisible?: boolean;
-      icon?: IconProps;
     };
     next?: {
       isVisible?: boolean;
-      icon?: IconProps;
     };
   };
 }
@@ -112,6 +114,8 @@ withDefaults(defineProps<Props>(), {
     next: { isVisible: true },
   }),
 });
+
+const { showSkip } = useSkipControls();
 </script>
 
 <style>

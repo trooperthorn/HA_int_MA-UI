@@ -61,7 +61,6 @@
     "playlist": "Playlist",
     "playlist_tracks": "Tracce della playlist",
     "playlists": "Playlist",
-    "provider_details": "Dettagli provider",
     "queue": "Coda",
     "queue_clear": "Cancella tutti gli elementi in coda",
     "queue_delete": "Elimina elemento",
@@ -79,29 +78,14 @@
     "search": "Cerca",
     "settings": {
         "add_new": "Aggiungi nuovo",
-        "add_provider": "Aggiungi un nuovo provider",
-        "advanced_settings": "Impostazioni avanzate",
-        "check_docs": "Consulta la documentazione",
-        "config_player": "Configura lettore: {0}",
-        "configure": "Configura",
         "delete": "Cancella",
         "disable": "Disabilita",
         "documentation": "Documentazione",
         "enable": "Abilita",
         "enable_player": "Abilita questo lettore",
-        "enable_provider": "Abilita questo provider",
-        "enabled": "Abilita",
         "invalid_input": "L'input non è valido",
         "metadataproviders": "Provider di metadati",
-        "musicproviders": "Provider musicali",
-        "need_help_setup_provider": "Hai bisogno di aiuto per impostare questo provider?",
-        "no_providers": "Nessun Provider Musicale configurato",
-        "no_providers_detail": "Inizia la tua esperienza con Music Assistant aggiungendo i tuoi provider musicali qui sotto.",
-        "not_loaded": "Questo provider non è (ancora) caricato",
-        "player_address": "Indirizzo",
         "player_disabled": "Questo lettore è disabilitato",
-        "player_id": "ID lettore",
-        "player_model": "Modello",
         "player_name": "Nome lettore personalizzato",
         "player_not_available": "Questo lettore non è (ancora) disponibile",
         "player_provider": "Provider",
@@ -109,18 +93,14 @@
         "player_type_label": "Tipo lettore",
         "playerproviders": "Lettore provider",
         "players": "Lettori",
-        "pluginproviders": "Plugin providers",
         "provider_disabled": "Questo provider è disabilitato",
         "provider_name": "Nome personalizzato per questo provider",
-        "providers": "Provider",
         "reload": "Ricarica",
         "save": "Salva",
         "settings": "Impostazioni",
         "sync": "Sincronizza ora",
         "sync_running": "Questo provider si sta sincronizzando",
-        "core_modules": "Moduli principali",
         "server_info": "Informazione server",
-        "server_id": "ID server",
         "server_version": "Versione server",
         "server_as_addon": "Home Assistant add-on",
         "artists_in_library": "Artisti in libreria",
@@ -129,12 +109,9 @@
         "playlists_in_library": "Playlist in libreria",
         "radio_in_library": "Radio in libreria",
         "download_log": "Scarica file log",
-        "edit_group_members": "Modifica i membri del gruppo",
-        "add_new_provider_button": "Aggiungi {0} provider",
         "add_group_player": "Aggiungi lettore di gruppo",
         "group_members": "Membri del gruppo",
         "default": "Predefinito",
-        "provider_depends_on_confirm": "Prima di poter impostare {0}, devi aver configurato il {1} provider. Vuoi farlo ora?",
         "theme": {
             "label": "Tema",
             "options": {
@@ -173,23 +150,13 @@
                 "el_GR": "Greco"
             }
         },
-        "no_music_providers": "Nessuna Sorgente di Musica configurata",
-        "no_music_providers_detail": "Inizia la tua esperienza con Music Assistant aggiungendo i tuoi provider musicali.",
-        "no_player_providers": "Nessun provider dei lettori configurato",
-        "no_player_providers_detail": "Configura i provider dei lettori per selezionare i dispositivi sui quali Music Assistant può riprodurre la tua musica.",
-        "dynamic_members": {
-            "label": "Membri dinamici del gruppo",
-            "description": "Consentire ai membri di unirsi\/abbandonare il gruppo (temporaneamente) in modo dinamico, in modo che il gruppo si comporti più o meno come se i lettori fossero sincronizzati manualmente, con la differenza principale che il lettore del gruppo manterrà la coda."
-        },
         "dsp": {
-            "configure_on": "Configurazione DSP su: {name}",
             "disabled_message": "DSP è attualmente disabilitato. Abilitalo utilizzando l'interruttore sopra",
             "input": "Ingresso",
             "output": "Uscita",
             "filter": {
                 "add": "Aggiungi filtro",
-                "type": "Tipo di filtro",
-                "new": "Nuovo {type}"
+                "type": "Tipo di filtro"
             },
             "move_up": "Sposta su",
             "move_down": "Sposta giù",
@@ -243,22 +210,10 @@
                 "name": "Nome Preset",
                 "name_placeholder": "Mio nuovo preset",
                 "remove_confirm": "Confermi di voler rimuovere questo preset DSP?"
-            }
+            },
+            "enable": "Attiva DSP",
+            "reset_confirm": "Questa azione rimuove tutti i filtri e disattiva il DSP per questo lettore."
         },
-        "dsp_note_multi_device_group": {
-            "label": "Possibilità di configurare DSP per ogni player individualmente."
-        },
-        "dsp_note_multi_device_group_unsupported": {
-            "label": "Questo tipo di gruppo non supporta DSP quando in riproduzione su più dispositivi."
-        },
-        "add_group_player_desc_universal": "Creando un Universal Player Group, è possibile raggruppare player di diversi provider\/ecosistemi insieme. \nQuesto distribuirà il medesimo audio a tutti i membri del gruppo (non in sincronia).",
-        "metadata": "Metadati",
-        "metadataprovider": "Provider metadati",
-        "music": "Musica",
-        "musicprovider": "Provider musica",
-        "player": "Player",
-        "plugin": "Plugin",
-        "pluginprovider": "Plugin provider",
         "providers_total": "{0} fornitori totali {1}",
         "stage": {
             "label": "Stage",
@@ -275,19 +230,10 @@
             "label": "Forza il layout mobile",
             "description": "Forzare il layout mobile (con il menu di navigazione in basso), anche su schermi più grandi."
         },
-        "providers_description": "Gestisci le tue fonti musicali, i servizi di streaming e le integrazioni",
         "players_description": "Configura e gestisci i tuoi dispositivi di output audio",
-        "frontend_description": "Personalizza il tema e l'aspetto dell'interfaccia utente",
-        "provider_type": "Tipo",
-        "onboarding_title": "Benvenuto in Music Assistant!",
         "profile_description": "Gestisci impostazioni e preferenze tuo account personale",
         "users": "Utenti",
         "users_description": "Gestisci account utenti, ruoli e autorizzazioni",
-        "audio_analysis": "Analisi audio",
-        "sendspin_static_delay": {
-            "label": "Ritardo di riproduzione costante (ms)",
-            "description": "Ritardo in millisecondi per sincronizzare questo lettore con altri lettori. Aumentare in caso di ritardo nella riproduzione dell'audio, ad esempio per compensare la latenza causata da un amplificatore, da altoparlanti attivi o dal sistema operativo."
-        },
         "category": {
             "audiobooks": "Audiolibri"
         },
@@ -295,7 +241,22 @@
             "options": {
                 "disabled": "Disabilitato"
             }
-        }
+        },
+        "add_group": {
+            "dynamic": "Consenti agli altri altoparlanti di entrare e uscire dal gruppo",
+            "dynamic_description": "Gli altoparlanti possono unirsi o abbandonare il gruppo durante la riproduzione, proprio come quando li si raggruppa manualmente. Il gruppo mantiene la propria coda di riproduzione.",
+            "created": "{0} creato",
+            "failed": "Impossibile creare il gruppo"
+        },
+        "player_details": {
+            "id": "ID lettore",
+            "ip_address": "Indirizzo IP",
+            "mac_address": "Indirizzo MAC",
+            "copy": "Copia {0}",
+            "copied": "{0} copiato",
+            "copy_failed": "Impossibile copiare {0}"
+        },
+        "settings_save_failed_for": "Impossibile salvare le impostazioni di {0}"
     },
     "show_info": "Mostra info",
     "show_select_boxes": "Mostra caselle di selezione",
@@ -339,7 +300,6 @@
         "explicit": "Contenuti espliciti",
         "filter_library": "Alterna filtro in-libreria\/favoriti",
         "library": "Alterna in-libreria\/favoriti",
-        "linked": "Questo provider è collegato ai dettagli dell'elemento corrente",
         "refresh": "Aggiorna la lista di elementi",
         "refresh_new_content": "Nuovi contenuti disponibili, clicca per aggiornare la lista",
         "search": "Visualizza\/nascondi il campo di ricerca",
@@ -374,7 +334,6 @@
     "check_item_on_provider": "Controlla {0} su {1}",
     "check_item_in_library": "Controlla {0} nella libreria",
     "media_details": "Dettagli media",
-    "mapped_providers": "Dettagli provider",
     "item_in_library": "Questo articolo è disponibile nella libreria",
     "back": "Indietro",
     "recently_played": "Riprodotto recentemente",
@@ -388,8 +347,7 @@
     "create_playlist_on": "Crea nuova playlist su {0}",
     "view": {
         "list": "Visualizzazione elenco",
-        "panel": "Visualizzazione miniature",
-        "panel_compact": "Visualizzazione compatta delle miniature"
+        "panel": "Visualizzazione miniature"
     },
     "play_replace": "Leggi Ora (cancella coda)",
     "played": "Ascoltata",
@@ -448,6 +406,14 @@
             "sample_rate": "Rate campionamento: {0} kHz",
             "channels": "Canali: {0}",
             "bit_depth": "Profondità di bit: {0}"
+        },
+        "audio_processing": {
+            "playback_quality": {
+                "lossless_uncompressed": "Lossless, Non Compresso",
+                "lossless_compressed": "Lossless, Compresso",
+                "compressed": "Alta Qualità, Compresso",
+                "compressed_source": "Compresso"
+            }
         }
     },
     "select_source": "Seleziona la fonte",
@@ -487,8 +453,6 @@
         "setup_failed": "Impostazione fallita. Per favore prova di nuovo.",
         "setup_error": "Si è presentato un errore durante il setup.",
         "profile": "Profilo",
-        "account_settings": "Impostazioni Account",
-        "manage_your_profile_info": "Gestisci informazioni ed impostazioni del tuo profilo",
         "change_password": "Cambia password",
         "update_your_password": "Aggiorna password tuo account",
         "old_password": "Password corrente",
@@ -550,5 +514,6 @@
     "edit_playlist": "Modifica la playlist",
     "edit_radio": "Modifica stazione radio",
     "edit_track": "Modifica il brano",
-    "uri_read_only": "URI (sola lettura)"
+    "uri_read_only": "URI (sola lettura)",
+    "link_alias_search_hint": "Inizia a scrivere per cercare un alias"
 }

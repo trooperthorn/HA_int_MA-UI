@@ -7,14 +7,21 @@ const mocks = vi.hoisted(() => ({
   preferences: {} as Record<string, unknown>,
 }));
 
-vi.mock("@/plugins/api", () => {
+vi.mock("@/plugins/api", async () => {
+  const { reactive } = await import("vue");
   const api = {
-    players: {
-      cast: { player_id: "cast", name: "Chromecast", type: "player" },
+    players: reactive({
+      cast: {
+        player_id: "cast",
+        name: "Chromecast",
+        type: "player",
+        legacy_ids: ["old_cast"],
+      },
       "media_player.rx_main": {
         player_id: "media_player.rx_main",
         name: "RX-A3080 Main",
         type: "player",
+        legacy_ids: ["old_main"],
         source_list: [
           { id: "AUDIO2", name: "AUDIO2", passive: false },
           { id: "External", name: "External", passive: true },
@@ -24,20 +31,28 @@ vi.mock("@/plugins/api", () => {
         player_id: "media_player.zone_11",
         name: "Zone 11",
         type: "player",
+        legacy_ids: [],
       },
-      proto: { player_id: "proto", name: "AirPlay", type: "protocol" },
-    },
+      proto: {
+        player_id: "proto",
+        name: "AirPlay",
+        type: "protocol",
+        legacy_ids: [],
+      },
+    }),
   };
   return { api, default: api };
 });
 
 vi.mock("@/composables/userPreferences", async () => {
-  const { computed } = await import("vue");
+  const { computed, reactive } = await import("vue");
   return {
     setUserPreference: mocks.setUserPreference,
     useUserPreferences: () => ({
-      getPreference: <T>(key: string, fallback: T) =>
-        computed(() => (mocks.preferences[key] as T) ?? fallback),
+      getPreference: <T>(key: string, fallback: T) => {
+        mocks.preferences = reactive(mocks.preferences);
+        return computed(() => (mocks.preferences[key] as T) ?? fallback);
+      },
     }),
   };
 });
@@ -133,6 +148,55 @@ describe("FlowSettings", () => {
       masters: [],
       optimistic_ttl: 8000,
     });
+  });
+
+  it("shows a merged player under the id it goes by now", async () => {
+    mocks.preferences = {
+      "flow.config": {
+        channel: "old_cast",
+        feed_aliases: ["AUDIO2"],
+        zones: [{ player_id: "old_main" }],
+      },
+    };
+    const wrapper = mountPage();
+    await flushPromises();
+
+    const channel = wrapper.find("[data-testid='channel']");
+    expect((channel.element as HTMLSelectElement).value).toBe("cast");
+    const zone = wrapper.find("[data-zone]");
+    expect((zone.find("select").element as HTMLSelectElement).value).toBe(
+      "media_player.rx_main",
+    );
+    expect(zone.find("input").attributes("placeholder")).toBe("RX-A3080 Main");
+    expect(zone.findAll("datalist option")).toHaveLength(1);
+    // the merge itself is not an edit of the user
+    expect(
+      wrapper.find("[data-testid='save']").attributes("disabled"),
+    ).toBeDefined();
+  });
+
+  it("takes over a changed topology unless the form was edited", async () => {
+    const { api } = await import("@/plugins/api");
+    mocks.preferences = {
+      "flow.config": { channel: "cast", zones: [{ player_id: "cast" }] },
+    };
+    const wrapper = mountPage();
+    await flushPromises();
+    mocks.preferences["flow.config"] = {
+      channel: "cast",
+      zones: [{ player_id: "cast" }, { player_id: "media_player.zone_11" }],
+    };
+    await flushPromises();
+    expect(wrapper.findAll("[data-zone]")).toHaveLength(2);
+
+    // an edit survives both a player update and another topology
+    await wrapper.find("[data-testid='add-zone']").trigger("click");
+    api.players.cast.volume_level = 10;
+    await flushPromises();
+    expect(wrapper.findAll("[data-zone]")).toHaveLength(3);
+    mocks.preferences["flow.config"] = { channel: "cast", zones: [] };
+    await flushPromises();
+    expect(wrapper.findAll("[data-zone]")).toHaveLength(3);
   });
 
   it("loads the stored topology and discards edits", async () => {

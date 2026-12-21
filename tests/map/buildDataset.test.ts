@@ -276,6 +276,31 @@ describe("loadLibrary", () => {
     ).toBe(true);
   });
 
+  it("asks for every track of a playlist", async () => {
+    const api: LibrarySource = {
+      getLibraryArtists: vi.fn().mockResolvedValue([]),
+      getLibraryAlbums: vi.fn().mockResolvedValue([]),
+      getLibraryTracks: vi.fn().mockResolvedValue([]),
+      getLibraryPlaylists: vi.fn().mockResolvedValue([playlist("Mix")]),
+      getPlaylistTracks: vi.fn().mockResolvedValue([]),
+    };
+    await loadLibrary(api, {
+      ...DEFAULT_BUILD_OPTIONS,
+      includePlaylists: true,
+      includeTracks: true,
+      resolvePlaylistTracks: true,
+    });
+
+    expect(api.getPlaylistTracks).toHaveBeenCalledWith(
+      "Mix",
+      "library",
+      undefined,
+      undefined,
+      undefined,
+      0,
+    );
+  });
+
   it("survives a listing that fails", async () => {
     const api: LibrarySource = {
       getLibraryArtists: vi.fn().mockRejectedValue(new Error("nope")),

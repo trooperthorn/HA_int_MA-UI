@@ -1,13 +1,13 @@
 <template>
   <!-- play/pause/stop button -->
-  <Icon
-    v-bind="{ ...icon, ...$attrs }"
-    class="play-btn-icon"
-    :disabled="!player || isLoading || isDisabled"
-    :aria-label="playButtonLabel"
-    :title="playButtonLabel"
-    variant="button"
-    @click="onClick"
+  <TransportBtn
+    ref="button"
+    class="relative rounded-full bg-[#212121] text-[var(--play-icon-color,#fff)] dark:bg-white dark:text-[var(--play-icon-color,#212121)]"
+    v-bind="$attrs"
+    :icon-size="size"
+    :disabled="isDisabled"
+    :label="playButtonLabel"
+    @click="playPause"
   >
     <Square
       v-if="isPlaying && showStop"
@@ -16,147 +16,90 @@
       stroke-width="0"
     />
     <Pause v-else-if="isPlaying" :size="size" fill="currentColor" />
-    <Play
-      v-else
-      :size="size"
-      fill="currentColor"
-      :style="{ marginLeft: `${compProps.playOffset}px` }"
+    <Play v-else :size="size" fill="currentColor" class="play-icon-centered" />
+  </TransportBtn>
+  <!-- starts with part of its tail, draws the rest, pulls it in on exit -->
+  <Transition
+    enter-active-class="[transition:opacity_120ms_linear,--comet-reveal_650ms_linear]"
+    enter-from-class="opacity-0 [--comet-reveal:0.35] motion-reduce:[--comet-reveal:1]"
+    leave-active-class="[transition:--comet-reveal_250ms_ease-in,opacity_150ms_ease-in_200ms]"
+    leave-to-class="opacity-0 [--comet-reveal:0] motion-reduce:[--comet-reveal:1]"
+  >
+    <CometSpinner
+      v-if="showSpinner"
+      class="pointer-events-none absolute top-1/2 left-1/2 z-1 size-(--spinner-size) -translate-1/2"
+      :style="{ '--spinner-size': `${spinnerSize}px` }"
+      :stroke-width="SPINNER_STROKE_WIDTH"
     />
-  </Icon>
-  <v-progress-circular
-    v-if="player && isLoading"
-    class="play-btn-spinner"
-    indeterminate
-    :size="compProps.spinnerSize"
-    :width="2"
-  />
+  </Transition>
 </template>
 
 <script setup lang="ts">
 import { $t } from "@/plugins/i18n";
 defineOptions({ inheritAttrs: false });
-import Icon, { IconProps } from "@/components/Icon.vue";
-import { useActiveAudioSource } from "@/composables/activeAudioSource";
-import { useActiveSource } from "@/composables/activeSource";
-import api from "@/plugins/api";
-import {
-  MediaType,
-  PlaybackState,
-  Player,
-  PlayerQueue,
-} from "@/plugins/api/interfaces";
+import { CometSpinner } from "@/components/ui/spinner";
+import { usePlayPauseCommand } from "@/composables/usePlayPauseCommand";
+import TransportBtn from "@/layouts/default/PlayerOSD/PlayerControlBtn/TransportBtn.vue";
+import { Player, PlayerQueue } from "@/plugins/api/interfaces";
 import { Pause, Play, Square } from "@lucide/vue";
-import { computed, toRef } from "vue";
+import { useElementSize, useTimeoutFn } from "@vueuse/core";
+import { computed, ref, toRef, useTemplateRef, watch } from "vue";
 
 // properties
 export interface Props {
   player: Player | undefined;
   playerQueue?: PlayerQueue;
-  icon?: IconProps;
-  spinnerSize?: number;
   size?: number;
-  playOffset?: number;
+  /** space in px between the button's edge and the loading ring */
+  spinnerGap?: number;
 }
 
 const compProps = withDefaults(defineProps<Props>(), {
   playerQueue: undefined,
-  icon: undefined,
-  spinnerSize: 46,
   size: 24,
-  playOffset: 1,
+  spinnerGap: 3,
 });
 
-const { activeSource } = useActiveSource(toRef(compProps, "player"));
-const { activeAudioSource } = useActiveAudioSource(toRef(compProps, "player"));
+// the spinner ring keeps a hairline stroke at every size
+const SPINNER_STROKE_WIDTH = 2;
+// a load quicker than this never shows the spinner
+const SPINNER_SHOW_DELAY_MS = 150;
 
-const queueCanPlay = computed(() => {
-  if (!compProps.playerQueue) return false;
-  return compProps.playerQueue.items > 0;
+const button = useTemplateRef("button");
+const { height: buttonSize } = useElementSize(button, undefined, {
+  box: "border-box",
 });
 
-const playerCanPlay = computed(() => {
-  if (!compProps.player) return false;
-  if (compProps.playerQueue?.active) return false;
-  if (!compProps.player.current_media) return false;
-  return true;
-});
+// the ring's outer edge runs the gap plus the stroke outside the button
+const spinnerSize = computed(
+  () => buttonSize.value + 2 * (compProps.spinnerGap + SPINNER_STROKE_WIDTH),
+);
 
-const canPlayPause = computed(() => {
-  // AudioSource queue items carry their own capability flags
-  if (activeAudioSource.value) {
-    return activeAudioSource.value.can_play_pause;
-  }
-  // Check if active source can play/pause
-  if (activeSource.value) {
-    return activeSource.value.can_play_pause;
-  }
-  // Fall back to queue or player capabilities
-  return queueCanPlay.value || playerCanPlay.value;
-});
+const { isPlaying, showStop, isLoading, isDisabled, playPause } =
+  usePlayPauseCommand(
+    toRef(compProps, "player"),
+    toRef(compProps, "playerQueue"),
+  );
 
-// When the current media can't be paused, surface Stop while playing so the
-// user always has a way to terminate playback. Covers AudioSources without
-// pause support, external sources that don't advertise it, and radio streams.
-const showStop = computed(() => {
-  if (activeAudioSource.value) return !activeAudioSource.value.can_play_pause;
-  if (compProps.player?.current_media?.media_type === MediaType.RADIO)
-    return true;
-  if (activeSource.value) return !activeSource.value.can_play_pause;
-  return false;
-});
-
-const isPlaying = computed(() => {
-  return compProps.player?.playback_state == PlaybackState.PLAYING;
-});
+// shows once loading has lasted the delay, hides straight away
+const showSpinner = ref(false);
+const spinnerTimer = useTimeoutFn(
+  () => (showSpinner.value = true),
+  SPINNER_SHOW_DELAY_MS,
+  { immediate: false },
+);
+watch(
+  () => !!compProps.player && isLoading.value,
+  (loading) => {
+    if (loading) return spinnerTimer.start();
+    spinnerTimer.stop();
+    showSpinner.value = false;
+  },
+  { immediate: true },
+);
 
 const playButtonLabel = computed(() => {
   if (isPlaying.value && showStop.value) return $t("stop_playback");
   return isPlaying.value ? $t("pause") : $t("play");
 });
-
-const isLoading = computed(() => {
-  if (!compProps.player) return false;
-  return (
-    compProps.playerQueue?.extra_attributes?.play_action_in_progress === true
-  );
-});
-
-const isDisabled = computed(() => {
-  if (isLoading.value) return true;
-  // Stop is always available while playing, even when pause isn't supported
-  if (isPlaying.value && showStop.value) return false;
-  return !canPlayPause.value;
-});
-
-const onClick = () => {
-  if (!compProps.player) return;
-  if (isPlaying.value && showStop.value) {
-    api.playerCommandStop(compProps.player.player_id);
-  } else {
-    api.playerCommandPlayPause(compProps.player.player_id);
-  }
-};
 </script>
-
-<style>
-.play-btn-icon {
-  position: relative;
-  border-radius: 50%;
-  background-color: #212121;
-  color: var(--play-icon-color, #fff);
-}
-
-.v-theme--dark .play-btn-icon {
-  background-color: #fff;
-  color: var(--play-icon-color, #212121);
-}
-
-.play-btn-spinner {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 1;
-}
-</style>

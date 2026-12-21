@@ -205,6 +205,74 @@ export enum MediaType {
   UNKNOWN = "unknown",
 }
 
+export enum ListingType {
+  LIBRARY_ARTISTS = "library_artists",
+  LIBRARY_ALBUMS = "library_albums",
+  LIBRARY_TRACKS = "library_tracks",
+  LIBRARY_PLAYLISTS = "library_playlists",
+  LIBRARY_RADIOS = "library_radios",
+  LIBRARY_AUDIOBOOKS = "library_audiobooks",
+  LIBRARY_PODCASTS = "library_podcasts",
+  LIBRARY_GENRES = "library_genres",
+  ALBUM_TRACKS = "album_tracks",
+  ARTIST_ALBUMS = "artist_albums",
+  ARTIST_TRACKS = "artist_tracks",
+  ARTIST_APPEARS_ON = "artist_appears_on",
+  ARTIST_DISCOGRAPHY = "artist_discography",
+  ARTIST_TOP_TRACKS = "artist_top_tracks",
+  ARTIST_TOP_ALBUMS = "artist_top_albums",
+  ARTIST_AUDIOBOOKS = "artist_audiobooks",
+  SIMILAR_ARTISTS = "similar_artists",
+  SIMILAR_TRACKS = "similar_tracks",
+  TRACK_ALBUMS = "track_albums",
+  VERSIONS = "versions",
+  PLAYLIST_TRACKS = "playlist_tracks",
+  PODCAST_EPISODES = "podcast_episodes",
+  GENRE_TRACKS = "genre_tracks",
+  GENRE_ALBUMS = "genre_albums",
+  BROWSE = "browse",
+}
+
+export enum SortField {
+  NAME = "name",
+  SORT_NAME = "sort_name",
+  TIMESTAMP_ADDED = "timestamp_added",
+  TIMESTAMP_MODIFIED = "timestamp_modified",
+  LAST_PLAYED = "last_played",
+  PLAY_COUNT = "play_count",
+  DURATION = "duration",
+  YEAR = "year",
+  POSITION = "position",
+  ARTIST_NAME = "artist_name",
+  RANDOM = "random",
+  RANDOM_PLAY_COUNT = "random_play_count",
+  TRACK_NUMBER = "track_number",
+  ALBUM_NAME = "album_name",
+  PROVIDER = "provider",
+  FAVORITE_TIMESTAMP = "favorite_timestamp",
+  ORIGINAL = "original",
+  RELEASE_DATE = "release_date",
+}
+
+export enum SortDirection {
+  ASC = "asc",
+  DESC = "desc",
+}
+
+export interface SortOptionInfo {
+  field: SortField;
+  supports_direction: boolean;
+  default_direction: SortDirection | null;
+  label_key: string | null;
+}
+
+// where a letter starts in a library listing sorted by name: the letter ("#"
+// for numbers and symbols) and the row of its first item in the listing order
+export interface LetterIndexEntry {
+  letter: string;
+  offset: number;
+}
+
 export enum LinkType {
   WEBSITE = "website",
   FACEBOOK = "facebook",
@@ -363,15 +431,63 @@ export enum PlaybackState {
   PLAYING = "playing",
 }
 
+export enum SleepTimerMode {
+  DURATION = "duration",
+  END_OF_ITEM = "end_of_item",
+  END_OF_CHAPTER = "end_of_chapter",
+}
+
 export enum PlayerType {
   PLAYER = "player", // A regular player.
-  STEREO_PAIR = "stereo_pair",
+  MULTI_CHANNEL = "multi_channel", // One player made of several speakers that play as one.
+  STEREO_PAIR = "stereo_pair", // A stereo pair as an older server reports it.
   GROUP = "group", // A (dedicated) group player or playergroup.
   PROTOCOL = "protocol",
   DISPLAY = "display",
   VISUALIZER = "visualizer",
   LIGHT = "light",
   SOURCE = "source", // A capture-only device that provides audio input.
+  CONTROLLER = "controller", // A device that only controls playback, such as a remote.
+  UNKNOWN = "unknown",
+}
+
+export enum ChannelLayout {
+  // How the speakers of a multi-channel player are laid out: the number of
+  // full-range speakers and of subwoofers; a set of two speakers is stereo.
+  STEREO = "stereo",
+  LAYOUT_1_1 = "1.1",
+  LAYOUT_2_1 = "2.1",
+  LAYOUT_3_0 = "3.0",
+  LAYOUT_3_1 = "3.1",
+  LAYOUT_4_0 = "4.0",
+  LAYOUT_4_1 = "4.1",
+  LAYOUT_5_0 = "5.0",
+  LAYOUT_5_1 = "5.1",
+  LAYOUT_7_1 = "7.1",
+  UNKNOWN = "unknown",
+}
+
+export enum SpeakerChannel {
+  // The channel a speaker of a multi-channel player plays: a speaker position
+  // of the FLAC channel mask, as the Sendspin specification names them.
+  FRONT_LEFT = "front_left",
+  FRONT_RIGHT = "front_right",
+  FRONT_CENTER = "front_center",
+  LFE = "lfe",
+  BACK_LEFT = "back_left",
+  BACK_RIGHT = "back_right",
+  FRONT_LEFT_OF_CENTER = "front_left_of_center",
+  FRONT_RIGHT_OF_CENTER = "front_right_of_center",
+  BACK_CENTER = "back_center",
+  SIDE_LEFT = "side_left",
+  SIDE_RIGHT = "side_right",
+  TOP_CENTER = "top_center",
+  TOP_FRONT_LEFT = "top_front_left",
+  TOP_FRONT_CENTER = "top_front_center",
+  TOP_FRONT_RIGHT = "top_front_right",
+  TOP_REAR_LEFT = "top_rear_left",
+  TOP_REAR_CENTER = "top_rear_center",
+  TOP_REAR_RIGHT = "top_rear_right",
   UNKNOWN = "unknown",
 }
 
@@ -427,7 +543,13 @@ export enum EventType {
   MEDIA_ITEM_PLAYED = "media_item_played",
   // an item's playlog entry changed; object_id is the item uri
   PLAYLOG_UPDATED = "playlog_updated",
+  // a user's like, dislike or unset on an item changed; object_id is the item uri
+  FAVORITE_UPDATED = "favorite_updated",
+  // a user's bookmarks of one copy changed; object_id is the copy's uri, data the user id
+  BOOKMARKS_UPDATED = "bookmarks_updated",
   PROVIDERS_UPDATED = "providers_updated",
+  // the community catalog or the provider manifests changed
+  COMMUNITY_CATALOG_UPDATED = "community_catalog_updated",
   TASKS_UPDATED = "tasks_updated",
   MUSIC_SYNC_COMPLETED = "music_sync_completed",
   PLAYER_CONFIG_UPDATED = "player_config_updated",
@@ -436,6 +558,8 @@ export enum EventType {
   DSP_PRESETS_UPDATED = "dsp_presets_updated",
   DSP_IRS_UPDATED = "dsp_irs_updated",
   AUTH_SESSION = "auth_session",
+  // the profile, preferences or player access of a user changed; object_id is the user id
+  USER_UPDATED = "user_updated",
   PROVIDER_EVENT = "provider_event",
   DASHBOARD_SESSIONS_UPDATED = "dashboard_sessions_updated",
   DASHBOARD_SHOW = "dashboard_show",
@@ -473,6 +597,11 @@ export enum ProviderFeature {
   ARTIST_TOPALBUMS = "artist_topalbums",
   AUTHOR_AUDIOBOOKS = "author_audiobooks",
   NARRATOR_AUDIOBOOKS = "narrator_audiobooks",
+  // bookmarks of the user per mediatype: read, and add/rename/remove
+  AUDIOBOOK_BOOKMARKS = "audiobook_bookmarks",
+  AUDIOBOOK_BOOKMARKS_EDIT = "audiobook_bookmarks_edit",
+  PODCAST_EPISODE_BOOKMARKS = "podcast_episode_bookmarks",
+  PODCAST_EPISODE_BOOKMARKS_EDIT = "podcast_episode_bookmarks_edit",
   // library edit (=add/remove) feature per mediatype
   LIBRARY_ARTISTS_EDIT = "library_artists_edit",
   LIBRARY_ALBUMS_EDIT = "library_albums_edit",
@@ -487,6 +616,7 @@ export enum ProviderFeature {
   SIMILAR_ARTISTS = "similar_artists",
   // playlist-specific features
   PLAYLIST_TRACKS_EDIT = "playlist_tracks_edit",
+  PLAYLIST_TRACKS_MOVE = "playlist_tracks_move",
   PLAYLIST_CREATE = "playlist_create",
   PLAYLIST_CREATE_TRACKS = "playlist_create_tracks",
   PLAYLIST_CREATE_AUDIOBOOKS = "playlist_create_audiobooks",
@@ -498,10 +628,16 @@ export enum ProviderFeature {
   REMOVE_PLAYER = "remove_player",
   REMOVE_GROUP_PLAYER = "remove_group_player",
   CREATE_GROUP_PLAYER = "create_group_player",
+  CREATE_MULTI_CHANNEL_PLAYER = "create_multi_channel_player",
   // metadata provider specific features
   ARTIST_METADATA = "artist_metadata",
   ALBUM_METADATA = "album_metadata",
   TRACK_METADATA = "track_metadata",
+  // provider delivers live audio sources, such as a receiver or a line-in
+  AUDIO_SOURCE = "audio_source",
+  // plugin specific features
+  AI_QUERY = "ai_query",
+  TTS = "tts",
 }
 
 export enum ProviderType {
@@ -528,6 +664,8 @@ export enum ConfigEntryType {
   IMAGE = "image",
   // url: clickable link; in an invoke_action response the frontend opens it (one-shot)
   URL = "url",
+  // folder: absolute path of a folder on the server, picked from the storage locations
+  FOLDER = "folder",
 
   // Only used in the frontend
   OPTIONS = "options",
@@ -549,6 +687,8 @@ export enum VolumeNormalizationMode {
 export enum CrossfadeMode {
   SMART_CROSSFADE = "smart_crossfade",
   STANDARD_CROSSFADE = "standard_crossfade",
+  // a spoken tail mixed over the next track's start, with the track ducked under it
+  VOICE_OVER = "voice_over",
   DISABLED = "disabled",
   // the source crossfades its own playback, so the server does not
   SOURCE = "source",
@@ -616,6 +756,8 @@ export interface ErrorResultMessage extends ResultMessageBase {
 
   error_code: number;
   details: string | null;
+  // context a client can act on without parsing `details`; the keys depend on the error
+  data: Record<string, unknown> | null;
 }
 
 export interface EventMessage {
@@ -639,6 +781,19 @@ export interface PlaylogUpdate {
   userid?: string | null;
 }
 
+// data of the FAVORITE_UPDATED event
+export interface FavoriteUpdate {
+  uri: string;
+  media_type: MediaType;
+  // the library (database) id of the item
+  item_id: string;
+  // true is a like, false a dislike, null nothing at all
+  favorite: boolean | null;
+  // the user the change applies to; the server only sends the event to that
+  // user, but it is checked anyway
+  user_id: string;
+}
+
 export interface ServerInfoMessage {
   server_id: string;
   server_version: string;
@@ -649,10 +804,12 @@ export interface ServerInfoMessage {
   onboard_done: boolean;
   name: string | null;
   status: CoreState;
-  // internal_url supersedes base_url; older servers only send base_url
+  // internal_url supersedes base_url
   internal_url: string | null;
   external_url: string | null;
   has_remote_access: boolean;
+  unsupported_install: boolean;
+  unsupported_cpu: boolean;
 }
 
 export type MessageType =
@@ -751,9 +908,12 @@ export interface ConfigEntry {
   options: ConfigValueOption[];
   // range [optional]: select values within range
   range?: number[] | null;
+  // step [optional]: step size of the slider for a ranged entry; without it a float moves
+  // in steps of 0.5 and an integer in whole steps
+  step?: number | null;
   // format [optional]: for PAIRING_CODE entries — '#' digit box, 'X' alphanumeric
   // (uppercase) box, any other character a rendered separator; the value is the code
-  // without separators
+  // without separators. For STRING entries, 'multiline' shows a text area.
   format?: string | null;
   // description [optional]: extended description of the setting.
   description?: string | null;
@@ -794,6 +954,8 @@ export interface ConfigEntry {
   category_label?: string | null;
   // advanced: indicates this is an advanced setting (hidden by default)
   advanced?: boolean;
+  // destructive: an action that removes data the user cannot get back; ask to confirm it first
+  destructive?: boolean;
 
   value?: ConfigValueType;
 }
@@ -832,6 +994,33 @@ export enum FlowStepType {
 // device approval); the setup dialog closes instead of showing a success screen
 export const SILENT_FINISH_STEP_ID = "finish_silent";
 
+// step_id of the FINISH step the troubleshooter ends on when nothing helps: nothing is
+// saved, and its result holds the player_id, the domain and instance_id of the provider
+// the problem is about (each empty when it does not apply), the problem, an English
+// summary of it (empty when not listed) and the English details
+export const REPORT_ISSUE_STEP_ID = "report_issue";
+
+// step_id of the FINISH step the troubleshooter hands a provider that needs a new sign-in
+// over with: its result holds the instance_id to reconfigure
+export const TROUBLESHOOT_RECONFIGURE_STEP_ID = "reconfigure";
+
+// step_id of the FINISH step the troubleshooter hands a player that is out of sync over
+// to Sendspin Sync with: nothing is saved, and its result holds the player_id
+export const TROUBLESHOOT_SENDSPIN_SYNC_STEP_ID = "sendspin_sync";
+
+// step_ids of the FINISH steps the troubleshooter ends on once something is fixed: the
+// settings of the player or provider are saved, or the provider works again. Its other
+// endings explain how things stand, with nothing changed
+export const TROUBLESHOOT_FIXED_STEP_IDS: readonly string[] = [
+  "saved",
+  "provider_saved",
+  "fixed",
+];
+
+// where the troubleshooter starts besides a player or provider: at picking a player, or
+// at picking a provider the user may manage
+export type TroubleshootArea = "player" | "provider";
+
 export interface SetupFlowStep {
   // A single step of a running setup flow (add/reconfigure a provider or set up a player).
   // Human-readable fields (title/description/progress_text/reason and error values) are
@@ -852,6 +1041,8 @@ export interface SetupFlowStep {
   last_step?: boolean | null;
   // url [EXTERNAL]: url the user must open (e.g. an OAuth authorize url)
   url?: string | null;
+  // copy_text [FORM, EXTERNAL]: optional value the user can copy to the clipboard
+  copy_text?: string | null;
   // progress_text [PROGRESS]: localized status message
   progress_text?: string | null;
   // progress [PROGRESS]: optional completion fraction between 0 and 1
@@ -879,17 +1070,36 @@ export enum ProviderSharing {
   EVERYONE = "everyone",
 }
 
-export interface ProviderAccess {
-  // Who a music source serves: its owner and the users it is shared with.
-  // owner: user_id of the member the source belongs to; null = a household
-  // source managed by admins, and then sharing alone decides who may use it
+export enum SharedPlayback {
+  // When a shared account of a streaming service plays for others than its owner.
+  // only its owner plays from it
+  NEVER = "never",
+  // a user it is shared with who has no account of the service closer to them:
+  // one of their own comes before one shared with them by name, and that before
+  // one shared with all
+  WITHOUT_OWN = "without_own",
+  // as above, and also a user whose closer accounts are all busy
+  WHEN_BUSY = "when_busy",
+}
+
+export interface AccessRecord {
+  // Who a shareable object serves: its owner and the users it is shared with.
+  // owner: user_id of the member the object belongs to; null = managed by
+  // admins, and then sharing alone decides who may use it
   owner: string | null;
   sharing: ProviderSharing;
   // shared_users: only consulted with ProviderSharing.SELECTED
   shared_users: string[];
 }
 
-export interface PlaylistAccess extends ProviderAccess {
+export interface ProviderAccess extends AccessRecord {
+  // Who a music source serves: its owner and the users it is shared with.
+  // shared_playback: when the users it is shared with may play from it, only
+  // consulted for an account of a streaming service
+  shared_playback: SharedPlayback;
+}
+
+export interface PlaylistAccess extends AccessRecord {
   // Who a Music Assistant playlist serves: its owner, who may see it and who may edit it.
   // collaborative: everyone the playlist is shared with may also add and remove its
   // items; otherwise only the owner may
@@ -927,6 +1137,9 @@ export interface PlayerConfig extends Config {
   name: string | null;
   // default_name: default name to use when there is name available
   default_name: string | null;
+  // player_type: what the player is; a protocol player is one output of
+  // another player, configured as part of it
+  player_type: PlayerType;
 }
 
 export interface CoreConfig extends Config {
@@ -976,8 +1189,7 @@ export interface MediaItemImage {
   provider: string;
   remotely_accessible: boolean;
   // Opaque sha256(provider+path) id used to address the image via the
-  // canonical /imageproxy/<proxy_id> endpoint. Injected by the server on
-  // schema_version >= 31; null when it issues no id, absent on older servers.
+  // canonical /imageproxy/<proxy_id> endpoint; null when the server issues no id.
   proxy_id?: string | null;
 }
 
@@ -988,11 +1200,28 @@ export interface MediaItemChapter {
   end: number | null;
 }
 
+// a user's bookmark on one provider copy of a media item
+export interface MediaItemBookmark {
+  name: string;
+  start: number;
+  provider_instance: string;
+  item_id: string;
+  stored_by_music_assistant: boolean;
+}
+
 // a collection groups related items, most commonly an audiobook series
 export interface MediaItemCollection {
   title: string;
   // sorts the item within the collection, e.g. the book number in a series
   sequence: number | string | null;
+}
+
+// one timed line of a transcript, as spoken
+export interface TranscriptCue {
+  start: number;
+  end?: number | null;
+  text: string;
+  speaker?: string | null;
 }
 
 export interface MediaItemMetadata {
@@ -1015,6 +1244,10 @@ export interface MediaItemMetadata {
   copyright?: string | null;
   lyrics?: string | null;
   lrc_lyrics?: string | null;
+  transcript?: string | null;
+  transcript_cues?: TranscriptCue[] | null;
+  // whether a transcript can be fetched, null when the provider cannot tell
+  has_transcript?: boolean | null;
   label?: string | null;
   links?: MediaItemLink[] | null;
   performers?: string[] | null;
@@ -1047,14 +1280,65 @@ interface _MediaItemBase {
 export interface MediaItem extends _MediaItemBase {
   provider_mappings: ProviderMapping[];
   metadata: MediaItemMetadata;
-  favorite: boolean;
+  // the signed-in user's own state: true is a like, false a dislike, null
+  // nothing at all. Every user has their own. A summary listing leaves the key
+  // out of the items it returns when there is no state, so absent reads as null.
+  favorite?: boolean | null;
   position?: number | null; //required for playlist tracks, optional for all other
+  date_added?: string | null;
 }
 
 export interface ItemMapping extends _MediaItemBase {
   available: boolean;
   image?: MediaItemImage | null;
   year?: number | null;
+}
+
+/** The time window a statistics command covers. */
+export type StatisticsPeriod = "today" | "week" | "month" | "year" | "all_time";
+
+/** The bucket size of `statistics/plays_over_time`. */
+export type StatisticsGranularity = "hour" | "day" | "week" | "month";
+
+/** How `statistics/listening_time` groups its minutes. */
+export type StatisticsGroupBy = "artist" | "genre";
+
+/** Whose plays the statistics commands combine; empty is the current user. */
+export interface StatisticsUsers {
+  // user ids or usernames
+  users?: string[];
+  all_users?: boolean;
+}
+
+/** A ranked media item and its completed-play count from statistics endpoints. */
+export interface StatisticsTopItemResult {
+  item: ItemMapping;
+  play_count: number;
+}
+
+export interface StatisticsDistributionItem {
+  name: string;
+  value: number;
+}
+
+export interface StatisticsTimeSeriesPoint {
+  timestamp: string;
+  value: number;
+}
+
+/** Plays in one weekday (0 is Monday) and local hour (0-23) cell. */
+export interface StatisticsHeatmapPoint {
+  hour: number;
+  weekday: number;
+  value: number;
+}
+
+/** Minutes of completed plays for one artist or genre. */
+export interface StatisticsListeningTimeItem {
+  name: string;
+  minutes: number;
+  // the artist when grouped by artist, null for a genre
+  item?: ItemMapping | null;
 }
 
 export interface Artist extends MediaItem {
@@ -1071,6 +1355,10 @@ export interface AudioMetadata {
   // Audio analysis details (e.g. bpm, musical key).
   bpm: number | null;
   musical_key: string | null;
+  // Camelot wheel notation of musical_key, e.g. "11A"
+  camelot_key: string | null;
+  // 1 (calmest) to 10 (most energetic)
+  energy_level: number | null;
 }
 
 export interface Track extends MediaItem {
@@ -1080,6 +1368,7 @@ export interface Track extends MediaItem {
   // tracks that are not album tracks
   album?: ItemMapping | Album | null;
   disc_number: number;
+  disc_subtitle?: string | null;
   track_number: number;
   // only populated when the full track is requested (get_track), never on listings
   audio_metadata?: AudioMetadata | null;
@@ -1091,10 +1380,11 @@ export interface Playlist extends MediaItem {
   supported_mediatypes: MediaType[];
   is_dynamic: boolean;
   // access: only Music Assistant's own (builtin) playlists carry a record. null
-  // means everyone: a playlist without a record, or a playlist of a music
-  // source, which follows the access of that source. Its owner is a user id,
-  // unrelated to the display name in owner
-  access: PlaylistAccess | null;
+  // or omitted means everyone: a playlist without a record, or a playlist of a
+  // music source, which follows the access of that source. Listings send
+  // summaries that leave out null fields, so the key may be missing. Its owner
+  // is a user id, unrelated to the display name in owner
+  access?: PlaylistAccess | null;
 }
 
 // track matching tier accepted when matching playlist tracks against a
@@ -1108,6 +1398,9 @@ export enum PlaylistMatchPolicy {
 
 export interface Radio extends MediaItem {
   is_dynamic: boolean;
+  // false: the station is finite (an AI Radio show) and the queue plays it out and
+  // ends, instead of streaming or refilling forever
+  is_endless?: boolean;
 }
 
 export interface SoundEffect extends MediaItem {
@@ -1140,6 +1433,9 @@ export interface PodcastEpisode extends MediaItem {
   position: number;
   podcast: Podcast | ItemMapping;
   duration: number;
+  // the publisher's own episode and season number, null when it does not number them
+  episode_number: number | null;
+  season: number | null;
   fully_played: boolean | null;
   resume_position_ms: number | null;
 }
@@ -1199,10 +1495,20 @@ export interface RecommendationFolder extends BrowseFolder {
   enabled_by_default: boolean;
   type: RecommendationFolderType;
   supports_provider_filter: boolean;
+  supports_hide_played: boolean;
+}
+
+// computed over all items of a collection, also when it holds a filtered subset
+export interface MediaCollectionMetadata extends MediaItemMetadata {
+  total_items: number | null;
+  duration: number | null;
+  fully_played: boolean | null;
+  in_progress: boolean | null;
 }
 
 export interface MediaCollection<M extends MediaItemType> extends MediaItem {
   items: M[];
+  metadata: MediaCollectionMetadata;
 }
 
 // unlike the server alias of the same name this includes BrowseFolder, because
@@ -1223,11 +1529,7 @@ export type MediaItemType =
   | BrowseFolder;
 
 export type PlayableMediaItemType =
-  | Track
-  | Radio
-  | AudioSource
-  | Audiobook
-  | PodcastEpisode;
+  Track | Radio | AudioSource | Audiobook | PodcastEpisode;
 export type MediaItemTypeOrItemMapping = MediaItemType | ItemMapping;
 
 export interface SearchResults {
@@ -1332,6 +1634,14 @@ export interface StreamDetails {
 
 // queue_item
 
+export interface QueueItemOrigin {
+  // the album, playlist, folder or other item the queue item was played from
+  container: ItemMapping | null;
+  // the copy of the item in the container's listing, if known
+  provider_instance: string | null;
+  item_id: string | null;
+}
+
 export interface QueueItem {
   queue_id: string;
   queue_item_id: string;
@@ -1343,10 +1653,15 @@ export interface QueueItem {
   media_item: PlayableMediaItemType | null;
   image: MediaItemImage | null;
   available: boolean;
+  // where the item was played from, null when not recorded
+  origin: QueueItemOrigin | null;
+  // Autoplay added the item after what was picked to play; an older server leaves it out
+  added_by_autoplay?: boolean;
   // Party: extra_attributes for guest-added items
   extra_attributes?: {
     party_guest?: boolean; // true if added by party guest
     party_boosted?: boolean; // true if added as "boost" (play next)
+    party_skip_votes?: number; // guests that voted to skip this (currently playing) item
     playback_speed?: number; // current playback speed multiplier (audiobook/podcast)
   };
 }
@@ -1375,6 +1690,10 @@ export interface PlayerQueue {
   // smart_fades_active: whether the effective crossfade is currently smart crossfade (server-derived,
   // read-only). Lets clients show a smart-fades indicator when crossfade is on and smart is active.
   smart_fades_active: boolean;
+  // crossfade_available: whether crossfade can be switched on with the playback method of the
+  // queue's player (server-derived, read-only); for a sync group that of its leader. An older
+  // server leaves it out, which counts as available.
+  crossfade_available?: boolean;
   // audio overlay: a looping sound effect mixed into this queue's playback.
   // overlay_source holds the selected sound effect (kept when the overlay is
   // disabled so it can be re-enabled with the same sound), overlay_volume is
@@ -1384,6 +1703,9 @@ export interface PlayerQueue {
   overlay_volume: number;
   current_index: number | null;
   index_in_buffer: number | null;
+  // last_locked_index: the items up to and including this index are held by the player and
+  // can't be moved or removed (server-derived, read-only). Null while nothing is locked.
+  last_locked_index: number | null;
   // ended: whether the queue played all the way to its end and is waiting to be restarted
   // (server-derived, read-only). The position stays on the last item, so this flag is what
   // tells a finished queue apart from one that is merely stopped on that item. Pressing play
@@ -1436,6 +1758,27 @@ export interface OutputProtocol {
   derived_from: string | null;
 }
 
+export enum ProtocolRole {
+  // The role a protocol has within a player.
+  NATIVE = "native", // the vendor-specific protocol of the device, with full control
+  CONTROL = "control", // controls the device (e.g. power, volume) but does not play audio
+  AUDIO = "audio", // a generic protocol that plays audio on the device (e.g. AirPlay)
+  VIRTUAL = "virtual", // a protocol without a physical device behind it (e.g. a group player)
+  UNKNOWN = "unknown",
+}
+
+export interface PlayerProtocolInfo {
+  // A protocol a player is made up of (e.g. the device's own protocol plus AirPlay and Chromecast).
+  protocol_id: string; // Unique ID of the protocol (its own id, not the player id)
+  domain: string; // Domain of the protocol's provider, e.g. "airplay", "sonos"
+  provider: string; // instance_id of the protocol's provider
+  role: ProtocolRole;
+  available: boolean; // Whether this protocol is currently available
+  // active: the player's current playback path: the protocol of an app Music Assistant
+  // did not start that the player shows, else the one of its active output
+  active: boolean;
+}
+
 export interface DeviceInfo {
   model: string;
   manufacturer: string;
@@ -1475,6 +1818,11 @@ export interface PlayerSource {
   id: string;
   name: string;
   passive: boolean;
+  // an input of a device, such as Line-in, TV or Optical
+  is_input: boolean;
+  // the player the source belongs to: in a player's source list only when that is
+  // another player, in the list of live sources always; null for a source of no player
+  owner_player_id: string | null;
   can_play_pause: boolean;
   can_seek: boolean;
   can_next_previous: boolean;
@@ -1573,8 +1921,19 @@ export interface Player {
   volume_control: string;
   mute_control: string;
   needs_setup: boolean;
+  // setup_reason: why the player needs setup or has no way to play at all, such as
+  // "pairing_required" or "provider_not_installed"; null when it gave no reason
+  setup_reason: string | null;
   // this player (or a wrapped protocol child) offers a setup flow that can be re-run on demand
   has_setup_flow: boolean;
+  // legacy_ids: ids the player was known under before (such as a player merged into it),
+  // which it keeps answering to
+  legacy_ids: string[];
+  // protocols: the protocols the player is made up of, also those that are away
+  protocols: PlayerProtocolInfo[];
+  // channel_layout: how the speakers of a multi-channel player are laid out;
+  // null for a player that is no set of speakers or whose layout is not known
+  channel_layout?: ChannelLayout | null;
 
   // output_protocols: all available output methods for this player
   // Includes native output (if PLAY_MEDIA supported) + protocol outputs
@@ -1589,10 +1948,15 @@ export interface Player {
   // will stop playback, or null when no sleep timer is set.
   sleep_timer_expires_at: number | null;
 
+  // sleep_timer_mode: the point at which the active sleep timer stops playback, or
+  // null when no sleep timer is set. For END_OF_ITEM/END_OF_CHAPTER,
+  // sleep_timer_expires_at is an estimate while playing and null while paused.
+  sleep_timer_mode: SleepTimerMode | null;
+
   // active_source_audio: audio-path snapshot for a live external source (e.g.
   // Spotify Connect) playing on active_source; null while a queue item is
-  // playing instead, or while nothing is known yet. Absent on older servers.
-  active_source_audio?: ActiveSourceAudioDetails | null;
+  // playing instead, or while nothing is known yet.
+  active_source_audio: ActiveSourceAudioDetails | null;
 }
 
 // provider
@@ -1623,16 +1987,80 @@ export interface ProviderManifest {
   // has_setup_flow: whether setup can be run again to reconfigure the provider
   has_setup_flow: boolean;
   // self_service: whether a member may set up (and reconfigure) a music source of
-  // this provider itself, instead of only a user who manages every music source;
-  // an older server does not send it and lets a member set up any provider
-  self_service?: boolean;
+  // this provider itself, instead of only a user who manages every music source
+  self_service: boolean;
   stage: ProviderStage;
+  // tier: who builds and maintains the provider
+  tier: ProviderTier;
+  // support_url: where the maintainer takes reports, null = the project's support repository
+  support_url: string | null;
   // icon: material design icon
   icon: string | null;
   // icon_images: which icon variants this provider supplies as image files.
   icon_images: ProviderIconVariant[];
   // depends on: domain of another provider that is required for this provider
   depends_on: string | null;
+  // menu_actions: entries this provider adds to the menu of a media item;
+  // absent from an older server
+  menu_actions?: ProviderMenuAction[];
+  // provides: what the provider offers whatever its config, for discovery only:
+  // the media types of a music provider, audio_source for one that plays audio
+  // into Music Assistant, or the main features of a plugin; absent from an
+  // older server
+  provides?: ProviderOffering[];
+  // page: a page this provider serves, listed in the app's menu; an older
+  // server declares none
+  page?: ProviderPage | null;
+}
+
+export interface ProviderPage {
+  // A page a provider serves, opened through providers/open_page.
+  // label: the text of the menu entry, already in the user's language
+  label: string;
+  // scope: what a user needs to see and open the page
+  scope: Scope;
+  // icon: name of a material design icon, such as mdi-chart-line
+  icon: string | null;
+}
+
+export interface ProviderMenuAction {
+  // An entry a provider adds to the menu of a media item.
+  // id: names the action within its provider
+  id: string;
+  // label: the text of the entry, already in the user's language
+  label: string;
+  // media_types: the kinds of media item the entry is offered for
+  media_types: MediaType[];
+  // scope: what a user needs to see and use the entry
+  scope: Scope;
+  // icon: name of a material design icon, such as mdi-image-frame
+  icon: string | null;
+  // requires_player: whether the action acts on a player, which the app then passes
+  requires_player: boolean;
+}
+
+export enum ProviderOffering {
+  // what a music provider offers
+  ARTIST = "artist",
+  ALBUM = "album",
+  TRACK = "track",
+  PLAYLIST = "playlist",
+  RADIO = "radio",
+  PODCAST = "podcast",
+  AUDIOBOOK = "audiobook",
+  SOUND_EFFECT = "sound_effect",
+  // live audio played into Music Assistant
+  AUDIO_SOURCE = "audio_source",
+  // what a plugin delivers
+  AI = "ai",
+  TTS = "tts",
+  SCROBBLE = "scrobble",
+  ASSISTANT = "assistant",
+  VISUALIZER = "visualizer",
+  RECOMMENDATIONS = "recommendations",
+  FUN = "fun",
+  // the fallback for a value that is not known
+  UNKNOWN = "unknown",
 }
 
 export enum ProviderStage {
@@ -1644,6 +2072,11 @@ export enum ProviderStage {
   DEPRECATED = "deprecated",
 }
 
+export enum ProviderTier {
+  CORE = "core",
+  COMMUNITY = "community",
+}
+
 export enum ProviderStatus {
   LOADED = "loaded",
   LOADING = "loading",
@@ -1651,6 +2084,8 @@ export enum ProviderStatus {
   AUTH_REQUIRED = "auth_required",
   INCOMPATIBLE = "incompatible",
   ERROR = "error",
+  // the code of the provider is not on this server; the reason is in last_error
+  UNAVAILABLE = "unavailable",
 }
 
 export interface ProviderError {
@@ -1659,6 +2094,67 @@ export interface ProviderError {
   // client renders it directly.
   error_code: number;
   message: string;
+}
+
+export enum CommunityProviderState {
+  AVAILABLE = "available",
+  INSTALLED = "installed",
+  UPDATE_AVAILABLE = "update_available",
+  RESTART_REQUIRED = "restart_required",
+  BLOCKED = "blocked",
+  UNAVAILABLE = "unavailable",
+  WITHDRAWN = "withdrawn",
+}
+
+export interface CommunityProvider {
+  // A provider of the community catalog: one that can be installed, or one that is.
+  domain: string;
+  // owner/name of the repository on GitHub
+  repository: string;
+  maintainers: string[];
+  // a data URI to show in an image element
+  icon: string | null;
+  // the manifest of the installed version, else the one of the latest version
+  manifest: ProviderManifest;
+  state: CommunityProviderState;
+  installed_version: string | null;
+  latest_version: string | null;
+  // the version an update installs, whatever the state
+  update_version: string | null;
+  // the version that becomes active at the next start of the server
+  pending_version: string | null;
+  // a version that failed to load here; installed again only when asked for by domain
+  failed_version: string | null;
+  // ISO dates: when it entered the catalog, and when latest_version was released
+  added: string | null;
+  released: string | null;
+  // the GitHub release page of latest_version, and its release notes as markdown while an update to it is on offer
+  release_url?: string | null;
+  release_notes?: string | null;
+  // what the catalog says about a provider it blocked or withdrew, and where it explains it
+  reason: string | null;
+  reason_url: string | null;
+  // why an installed provider does not run
+  error: ProviderError | null;
+  // what the app tells the admin until it is dismissed: "moved"
+  notice: string | null;
+}
+
+export enum CatalogRecommendationReason {
+  // Why the Marketplace suggests a provider, in the order the suggestions come in.
+  DISCOVERED = "discovered",
+  COMPLEMENTS = "complements",
+  POPULAR = "popular",
+  NEW = "new",
+  UPDATED = "updated",
+}
+
+export interface CatalogRecommendation {
+  // A provider the Marketplace suggests the user adds, and why.
+  domain: string;
+  reason: CatalogRecommendationReason;
+  // for complements: the domain of the provider it goes well with, which is set up
+  detail: string | null;
 }
 
 export interface ProviderInstance {
@@ -1670,6 +2166,7 @@ export interface ProviderInstance {
   supported_features: ProviderFeature[];
   available: boolean;
   is_streaming_provider: boolean | null;
+  supported_artist_types: ArtistType[];
 }
 
 export interface DashboardDevice {
@@ -1869,6 +2366,24 @@ export interface AuthProvider {
   provider_id: string;
   provider_type: AuthProviderType;
   requires_redirect: boolean;
+  // whether a sign-in can return to the remote app; servers before schema 87 omit it
+  supports_remote_app?: boolean;
+}
+
+export interface AuthorizationStart {
+  // null when the server refused to start the sign-in, with the reason in error
+  authorization_url: string | null;
+  // servers before schema 87 omit state and expires_at
+  state?: string;
+  expires_at?: string;
+  error?: string;
+}
+
+export interface AuthExchangeResult {
+  success: boolean;
+  access_token?: string;
+  error?: string;
+  translation_key?: string;
 }
 
 export interface LoginCredentials {
@@ -1896,6 +2411,42 @@ export interface SetupRequest {
   device_name?: string;
 }
 
+// AI interfaces
+
+export enum AIEngineKind {
+  TEXT = "text",
+  SPEECH = "speech",
+  IMAGE = "image",
+}
+
+/** An AI engine a plugin provides. */
+export interface AIEngine {
+  uid: string;
+  // the engine name, prefixed with the name of the plugin it comes from
+  name: string;
+  kind: AIEngineKind;
+  // the instance id of the plugin providing the engine
+  provider: string;
+}
+
+/** An engine setting of a core module or provider, with the engine it selects. */
+export interface AIEngineUsage {
+  owner_type: "core" | "provider";
+  // the core module domain or provider instance id
+  owner: string;
+  domain: string;
+  // the provider instance name or the core module name
+  name: string;
+  key: string;
+  kind: AIEngineKind;
+  // the setting is changed through the setup flow of the provider
+  in_setup_data: boolean;
+  // the setting follows the default engine of its kind
+  follows_default: boolean;
+  // the uid of the selected engine, null when it selects no available engine
+  engine: string | null;
+}
+
 // Remote Access interfaces
 
 export interface RemoteAccessInfo {
@@ -1905,6 +2456,111 @@ export interface RemoteAccessInfo {
   remote_id: string;
   using_ha_cloud: boolean;
   signaling_url: string;
+}
+
+// Storage interfaces
+
+export enum StorageUsage {
+  // anything a music source can use
+  MEDIA = "media",
+  // the server's own data and cache directories
+  DATA = "data",
+  CACHE = "cache",
+}
+
+export enum StorageKind {
+  BUILTIN_MEDIA = "builtin_media",
+  CONTAINER_VOLUME = "container_volume",
+  NETWORK_SHARE = "network_share",
+  REMOVABLE = "removable",
+  LOCAL_DISK = "local_disk",
+  // a folder an admin registered on the Storage page
+  MANUAL = "manual",
+}
+
+export enum ShareType {
+  CIFS = "cifs",
+  NFS = "nfs",
+}
+
+export enum MountBackend {
+  SUPERVISOR = "supervisor",
+  LOCAL_MOUNT = "local_mount",
+}
+
+/** A folder or volume the server can see, identified by its path. */
+export interface StorageLocation {
+  // absolute path inside the server process
+  path: string;
+  name: string;
+  usage: StorageUsage;
+  kind: StorageKind;
+  // usable right now (mounted and a directory)
+  available: boolean;
+  read_only: boolean;
+  // created by Music Assistant; only managed locations can be edited or removed
+  managed: boolean;
+  backend: MountBackend | null;
+  fstype: string | null;
+  mountpoint: string | null;
+  // key of a managed network share, used to update, reload or remove it
+  share_name: string | null;
+  share_type: ShareType | null;
+  server: string | null;
+  // cifs share name or nfs export path
+  share: string | null;
+  username: string | null;
+  // protocol version the user picked; null is automatic
+  version: string | null;
+  free_space_gb: number | null;
+  total_space_gb: number | null;
+  // size of the directory itself; data and cache locations only
+  used_space_gb: number | null;
+  // localized reason why the location is not available
+  error: string | null;
+  // names of the music sources that read from the location; empty for a caller that
+  // does not manage every source. A location in use can not be removed
+  used_by: string[];
+  // names of the music sources whose own folder holds this location, so they read its
+  // files as part of their folder; they do not keep the location from being removed
+  read_by: string[];
+}
+
+export interface StorageInfo {
+  // filtered by what the caller may see
+  locations: StorageLocation[];
+  // a backend that can mount a network share is available
+  can_mount_shares: boolean;
+  mount_backend: MountBackend | null;
+  supported_share_types: ShareType[];
+  // the protocol versions the mount backend can honour per share type, next to
+  // automatic; an empty or missing list means the version can not be chosen
+  supported_share_versions: Partial<Record<ShareType, string[]>>;
+  // a folder on the server itself can be registered
+  can_add_local_folder: boolean;
+}
+
+/** The folder a Local files source reads its music from. */
+export interface SourceFolder {
+  // absolute path inside the server process
+  path: string;
+  // innermost storage location holding the folder, as last known; null when there is
+  // none or the caller may not see it
+  location: StorageLocation | null;
+}
+
+/** The connection settings of a network share, as the add and update commands take them. */
+export interface NetworkShareSettings {
+  server: string;
+  // cifs share name or nfs export path
+  share: string;
+  // null is a guest
+  username?: string | null;
+  // omitted keeps the stored one on an update
+  password?: string | null;
+  // null is automatic
+  version?: string | null;
+  read_only?: boolean;
 }
 
 // Party interfaces
@@ -1920,6 +2576,8 @@ export interface PartyConfig {
   enable_skip_song: boolean;
   skip_song_limit: number;
   skip_song_refill_minutes: number;
+  // Number of distinct guests that must vote before the current song is skipped
+  skip_votes_required: number;
   karaoke_mode: boolean;
   highlight_ahead: boolean;
   request_badge_color?: string;
@@ -1929,6 +2587,7 @@ export interface PartyConfig {
   qr_text: string | null;
   hide_back_button: boolean;
   show_progress_bar: boolean;
+  prevent_duplicate_tracks: boolean;
   // Shared-audio experience for guests: "venue" (opt-in) or "remote" (silent disco).
   mode?: "venue" | "remote";
 }
@@ -1937,7 +2596,9 @@ export interface SmartPlaylistRules {
   genre_ids: number[];
   artist_ids: number[];
   album_ids: number[];
+  folder_paths?: string[];
   favorites_only: boolean;
+  exclude_favorites?: boolean;
   explicit?: boolean | null;
   seed_track_uris?: string[];
   seed_artist_uris?: string[];
@@ -1989,6 +2650,8 @@ export interface AIRadioSection {
   web_search?: AIRadioWebSearchMode;
   constraints?: AIRadioSectionConstraints;
   cover_image?: string;
+  /** Whether this segment may carry over the next track's intro. */
+  allow_post?: boolean;
 }
 
 export interface AIRadioOptionalGuards {
@@ -2021,14 +2684,10 @@ export interface AIRadioFlowOptional {
 }
 
 export type AIRadioFlowItem =
-  | AIRadioFlowMust
-  | AIRadioFlowAlternative
-  | AIRadioFlowOptional;
+  AIRadioFlowMust | AIRadioFlowAlternative | AIRadioFlowOptional;
 
 export type AIRadioPlacement =
-  | "start_of_playlist"
-  | "between_songs"
-  | "end_of_playlist";
+  "start_of_playlist" | "between_songs" | "end_of_playlist";
 
 export interface AIRadioSectionOrderRule {
   when: AIRadioPlacement;
@@ -2064,29 +2723,55 @@ export interface AIRadioStation {
   host_id: string;
 }
 
-export interface AIRadioSession {
-  session_id: string;
-  station_id: string;
-  queue_id: string | null;
-  status: "running" | "completed" | "failed" | "stopped";
-  created_at: string;
-  started_at: string | null;
-  ended_at: string | null;
-  error: string | null;
-  skipped_sections?: number;
-  last_render_error: string | null;
-  progress?: {
-    phase?: string;
-    [key: string]: unknown;
-  };
-  result?: {
-    queue_entries?: number;
-    planned_sections?: number;
-    skipped_sections?: number;
-    [key: string]: unknown;
-  };
+/**
+ * Per-queue AI DJ state. `station_id` is "" for a manually armed DJ and the
+ * show's id when the DJ was auto-armed by playing that show (i.e. it's on air).
+ */
+export type AIRadioQueueDJStatus = Record<
+  string,
+  { host_id: string; station_id: string }
+>;
+
+/** Refetch hints the ai_radio plugin broadcasts as PROVIDER_EVENT payloads; they carry no state. */
+export type AIRadioEventName =
+  | "hosts_updated"
+  | "stations_updated"
+  | "sections_updated"
+  | "queue_dj_updated";
+
+// Sendspin Sync interfaces
+
+export interface CalibrationPlayer {
+  player_id: string;
+  name: string;
+  // whether the speaker is busy with the user's own content, so a client can warn
+  // before a session takes it over
+  busy: boolean;
+  // whether the server can write a delay to this speaker. A speaker that cannot
+  // take one is still worth measuring — the number is set on the device by hand
+  adjustable: boolean;
+  // whether the speaker is muted or turned all the way down, which the server
+  // refuses to start a session over
+  silent: boolean;
 }
 
-export interface AIRadioStatus {
-  sessions: AIRadioSession[];
+export interface CalibrationApplyResult {
+  // the absolute delay the server wrote to each speaker, replacing what it held
+  applied: Record<string, number>;
+  // the delay each of those speakers carried before the session, which is what
+  // to set it back to by hand to undo the correction
+  previous: Record<string, number>;
+  // for each speaker the server could not write to, the delay to ADD to whatever
+  // the device already applies — not a value to set. The server does not read the
+  // device's own delay, because the figure it can read is a configured default the
+  // device may not be carrying, and trusting it would move the reference every
+  // other speaker is normalised against
+  manual: Record<string, number>;
+}
+
+export interface CalibrationSessionState {
+  anchor_player_id: string;
+  player_ids: string[];
+  soloed_player_id: string | null;
+  streaming: boolean;
 }

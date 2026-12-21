@@ -8,9 +8,9 @@ import {
   PLAYER_CONTROL_NONE,
   PlayerFeature,
   PlayerType,
+  ProtocolRole,
   type AIRadioHost,
-  type AIRadioSession,
-  type AIRadioStation,
+  type AIRadioQueueDJStatus,
   type Player,
   type PlayerOption,
   type PlayerQueue,
@@ -18,7 +18,8 @@ import {
   RepeatMode,
   Scope,
 } from "@/plugins/api/interfaces";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getLucideIcon } from "@/helpers/icon";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { playerQueue } from "../fixtures/playerQueue";
 import { playerSource } from "../fixtures/playerSource";
 import { BUILTIN_ROLE_SCOPES, scopeChecker } from "../fixtures/scopes";
@@ -29,16 +30,11 @@ const {
   emitEvent,
   hasScope,
   hostsRef,
-  loadHosts,
-  loadQueueDjStatus,
-  loadStatus,
   openAnnouncementDialog,
   queueDjStatusRef,
   togglePlayerPower,
   routerPush,
-  sessionsRef,
   setQueueDj,
-  showsRef,
   storeMock,
 } = vi.hoisted(() => ({
   aiRadioAvailableRef: { value: false },
@@ -46,31 +42,40 @@ const {
   emitEvent: vi.fn(),
   hasScope: vi.fn<(scope: Scope) => boolean>(),
   hostsRef: { value: [] as AIRadioHost[] },
-  loadHosts: vi.fn().mockResolvedValue(undefined),
-  loadQueueDjStatus: vi.fn().mockResolvedValue(undefined),
-  loadStatus: vi.fn().mockResolvedValue(undefined),
   openAnnouncementDialog: vi.fn(),
-  queueDjStatusRef: { value: {} as Record<string, string> },
+  queueDjStatusRef: { value: {} as AIRadioQueueDJStatus },
   togglePlayerPower: vi.fn(),
   routerPush: vi.fn(),
-  sessionsRef: { value: [] as AIRadioSession[] },
   setQueueDj: vi.fn(),
-  showsRef: { value: [] as AIRadioStation[] },
   storeMock: {
+    enabledPlugins: new Set(["milkdrop_visualizer"]),
     showFullscreenPlayer: true,
     showPlayersMenu: true,
   },
 }));
 
-vi.mock("@/plugins/api", () => ({
-  default: {
+vi.mock("@/plugins/api", () => {
+  const api = {
     players: {},
-    providers: {
-      milkdrop_visualizer: { domain: "milkdrop_visualizer", available: true },
-    },
+    providerManifests: { chromecast: { name: "Chromecast" } },
     playerCommandShuffle: vi.fn(),
     playerCommandRepeat: vi.fn(),
+    queueCommandTransfer: vi.fn(),
+  };
+  return { api, default: api };
+});
+
+const { webPlayerMock } = vi.hoisted(() => ({
+  webPlayerMock: {
+    player_id: "this_browser",
+    tabMode: "sendspin",
+    unlockAudio: vi.fn(() => Promise.resolve(true)),
   },
+}));
+
+vi.mock("@/plugins/web_player", () => ({
+  webPlayer: webPlayerMock,
+  isPlaybackMode: (mode: string) => mode === "sendspin",
 }));
 
 vi.mock("@/plugins/auth", () => ({
@@ -123,17 +128,7 @@ vi.mock("@/composables/ai-radio/useHosts", () => ({
     hosts: hostsRef,
     queueDjStatus: queueDjStatusRef,
     aiRadioAvailable: aiRadioAvailableRef,
-    loadHosts,
-    loadQueueDjStatus,
     setQueueDj,
-  }),
-}));
-
-vi.mock("@/composables/ai-radio/useShows", () => ({
-  useShows: () => ({
-    sessions: sessionsRef,
-    shows: showsRef,
-    loadStatus,
   }),
 }));
 
@@ -187,30 +182,9 @@ function makeHost(overrides: Partial<AIRadioHost> = {}): AIRadioHost {
   };
 }
 
-function makeShow(overrides: Partial<AIRadioStation> = {}): AIRadioStation {
-  return {
-    id: "show-1",
-    name: "Morning Mix",
-    source_playlist_id: "42",
-    source_playlist_provider: "library",
-    host_id: "host-1",
-    ...overrides,
-  };
-}
-
-function makeSession(overrides: Partial<AIRadioSession> = {}): AIRadioSession {
-  return {
-    session_id: "session-1",
-    station_id: "show-1",
-    queue_id: "kitchen",
-    status: "running",
-    created_at: "2026-08-01T00:00:00Z",
-    started_at: "2026-08-01T00:00:00Z",
-    ended_at: null,
-    error: null,
-    last_render_error: null,
-    ...overrides,
-  };
+/** A queue's DJ entry: manually armed with no station, or auto-armed by the show it plays. */
+function djEntry(hostId: string, stationId = ""): AIRadioQueueDJStatus[string] {
+  return { host_id: hostId, station_id: stationId };
 }
 
 describe("getPlayerSetupMenuItem", () => {
@@ -313,18 +287,15 @@ describe("getPlayerMenuItems audio delay", () => {
     expect(items[0].label).toBe("player_select.sync_adjust_protocol");
     expect(items[0].labelArgs).toEqual(["AirPlay"]);
     expect(items[0].componentProps).toEqual({
-      playerId: "airplay-kitchen",
+      playerId: player.player_id,
+      protocolId: "airplay-kitchen",
       provider: "airplay",
     });
   });
 
-  it("offers the Cast receiver delay on its derived Sendspin player", () => {
-    api.players["sendspin-cast-kitchen"] = makePlayer({
-      player_id: "sendspin-cast-kitchen",
-      provider: "sendspin",
-    });
+  it("offers the Cast receiver delay of the Sendspin output riding on it", () => {
     const player = makePlayer({
-      provider: "universal_player",
+      provider: "chromecast",
       output_protocols: [
         {
           output_protocol_id: "cast-kitchen",
@@ -341,7 +312,7 @@ describe("getPlayerMenuItems audio delay", () => {
           is_native: false,
           protocol_domain: "sendspin",
           priority: 20,
-          available: false,
+          available: true,
           derived_from: "cast-kitchen",
         },
       ],
@@ -352,12 +323,13 @@ describe("getPlayerMenuItems audio delay", () => {
 
     expect(items).toHaveLength(1);
     expect(items[0].componentProps).toEqual({
-      playerId: "sendspin-cast-kitchen",
+      playerId: player.player_id,
+      protocolId: "sendspin-cast-kitchen",
       provider: "sendspin",
     });
   });
 
-  it("omits an advertised Cast receiver that has no registered Sendspin player", () => {
+  it("omits an advertised Cast receiver that is not enabled", () => {
     const player = makePlayer({
       provider: "universal_player",
       output_protocols: [
@@ -421,9 +393,45 @@ describe("getPlayerMenuItems audio delay", () => {
       ["Squeezelite"],
     ]);
     expect(items.map((item) => item.componentProps)).toEqual([
-      { playerId: "airplay-kitchen", provider: "airplay" },
-      { playerId: "squeezelite-kitchen", provider: "squeezelite" },
+      {
+        playerId: player.player_id,
+        protocolId: "airplay-kitchen",
+        provider: "airplay",
+      },
+      {
+        playerId: player.player_id,
+        protocolId: "squeezelite-kitchen",
+        provider: "squeezelite",
+      },
     ]);
+  });
+
+  it("uses the plain setting of a native output and no name for a single one", () => {
+    const player = makePlayer({
+      provider: "squeezelite",
+      output_protocols: [
+        {
+          output_protocol_id: "native",
+          name: "Squeezelite",
+          is_native: true,
+          protocol_domain: "squeezelite",
+          priority: 0,
+          available: true,
+          derived_from: null,
+        },
+      ],
+    });
+    const items = getPlayerMenuItems(player, undefined, {
+      context: "player",
+    }).filter((item) => item.menuId?.startsWith("audio_delay"));
+
+    expect(items).toHaveLength(1);
+    expect(items[0].label).toBe("player_select.sync_adjust");
+    expect(items[0].componentProps).toEqual({
+      playerId: player.player_id,
+      protocolId: undefined,
+      provider: "squeezelite",
+    });
   });
 });
 
@@ -517,6 +525,19 @@ describe("getPlayerMenuItems settings shortcuts", () => {
     ).toEqual(["settings.queue_settings", "settings.player_settings"]);
   });
 
+  it.each([PlayerType.VISUALIZER, PlayerType.LIGHT])(
+    "leaves out the DSP settings for a %s player, which plays no audio",
+    (type) => {
+      const menuItems = getPlayerMenuItems(makePlayer({ type }), undefined, {
+        context: "queue",
+      });
+
+      expect(
+        openSettingsItem(menuItems)?.subItems?.map((item) => item.label),
+      ).toEqual(["settings.player_settings"]);
+    },
+  );
+
   it("leaves out the queue settings while playing from another source", () => {
     const menuItems = getPlayerMenuItems(makePlayer(), undefined, {
       context: "queue",
@@ -550,7 +571,7 @@ describe("getPlayerMenuItems settings shortcuts", () => {
   });
 });
 
-describe("getPlayerMenuItems save queue as playlist", () => {
+describe("getPlayerMenuItems add queue to playlist", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -560,14 +581,14 @@ describe("getPlayerMenuItems save queue as playlist", () => {
       context: "queue",
     }).map((item) => item.label);
 
-  it("offers saving the queue to a member", () => {
-    expect(labels()).toContain("save_queue_as_playlist");
+  it("offers adding the queue to a member", () => {
+    expect(labels()).toContain("add_queue_to_playlist");
   });
 
-  it("keeps saving the queue from a role that may not change the library", () => {
+  it("keeps adding the queue from a role that may not change the library", () => {
     hasScope.mockImplementation(scopeChecker(BUILTIN_ROLE_SCOPES.guest));
 
-    expect(labels()).not.toContain("save_queue_as_playlist");
+    expect(labels()).not.toContain("add_queue_to_playlist");
   });
 });
 
@@ -638,8 +659,6 @@ describe("getPlayerMenuItems ai dj", () => {
     aiRadioAvailableRef.value = false;
     hostsRef.value = [];
     queueDjStatusRef.value = {};
-    sessionsRef.value = [];
-    showsRef.value = [];
   });
 
   it("omits the ai_dj entry without an available ai_radio provider", () => {
@@ -670,7 +689,7 @@ describe("getPlayerMenuItems ai dj", () => {
       makeHost({ id: "host-1", name: "Robo DJ" }),
       makeHost({ id: "host-2", name: "Chill Casey" }),
     ];
-    queueDjStatusRef.value = { kitchen: "host-1" };
+    queueDjStatusRef.value = { kitchen: djEntry("host-1") };
 
     const menuItems = getPlayerMenuItems(makePlayer(), makeQueue(), {
       context: "queue",
@@ -711,10 +730,7 @@ describe("getPlayerMenuItems ai dj", () => {
   it("shows a single disabled row naming the show's host while a show is on air on this queue", () => {
     aiRadioAvailableRef.value = true;
     hostsRef.value = [makeHost({ id: "host-1", name: "Robo DJ" })];
-    showsRef.value = [makeShow({ id: "show-1", host_id: "host-1" })];
-    sessionsRef.value = [
-      makeSession({ queue_id: "kitchen", station_id: "show-1" }),
-    ];
+    queueDjStatusRef.value = { kitchen: djEntry("host-1", "show-1") };
 
     const menuItems = getPlayerMenuItems(makePlayer(), makeQueue(), {
       context: "queue",
@@ -731,10 +747,7 @@ describe("getPlayerMenuItems ai dj", () => {
   it("renders the normal hosts submenu when the running show is on a different queue", () => {
     aiRadioAvailableRef.value = true;
     hostsRef.value = [makeHost({ id: "host-1", name: "Robo DJ" })];
-    showsRef.value = [makeShow({ id: "show-1", host_id: "host-1" })];
-    sessionsRef.value = [
-      makeSession({ queue_id: "other-queue", station_id: "show-1" }),
-    ];
+    queueDjStatusRef.value = { "other-queue": djEntry("host-1", "show-1") };
 
     const menuItems = getPlayerMenuItems(makePlayer(), makeQueue(), {
       context: "queue",
@@ -754,10 +767,7 @@ describe("getPlayerMenuItems ai dj", () => {
   it("falls back to a nameless label when the on-air show's host can't be resolved", () => {
     aiRadioAvailableRef.value = true;
     hostsRef.value = [];
-    showsRef.value = [makeShow({ id: "show-1", host_id: "deleted-host" })];
-    sessionsRef.value = [
-      makeSession({ queue_id: "kitchen", station_id: "show-1" }),
-    ];
+    queueDjStatusRef.value = { kitchen: djEntry("deleted-host", "show-1") };
 
     const menuItems = getPlayerMenuItems(makePlayer(), makeQueue(), {
       context: "queue",
@@ -791,7 +801,7 @@ describe("getPlayerMenuItems ai dj", () => {
   it("clears the queue's dj via the off entry", () => {
     aiRadioAvailableRef.value = true;
     hostsRef.value = [makeHost({ id: "host-1" })];
-    queueDjStatusRef.value = { kitchen: "host-1" };
+    queueDjStatusRef.value = { kitchen: djEntry("host-1") };
 
     const menuItems = getPlayerMenuItems(makePlayer(), makeQueue(), {
       context: "queue",
@@ -860,35 +870,100 @@ describe("getPlayerMenuItems ai dj", () => {
       labels.indexOf("select_source"),
     );
   });
+});
 
-  it("refreshes hosts, dj status and session status when the ai_dj entry is built", () => {
-    aiRadioAvailableRef.value = true;
-    hostsRef.value = [makeHost()];
-
-    getPlayerMenuItems(makePlayer(), makeQueue(), { context: "queue" });
-
-    expect(loadHosts).toHaveBeenCalled();
-    expect(loadQueueDjStatus).toHaveBeenCalled();
-    expect(loadStatus).toHaveBeenCalled();
+describe("getPlayerMenuItems select source", () => {
+  afterEach(() => {
+    api.players = {};
   });
 
-  it("swallows a failed background refresh instead of rejecting unhandled", async () => {
-    aiRadioAvailableRef.value = true;
-    hostsRef.value = [makeHost()];
-    loadHosts.mockRejectedValueOnce(new Error("Connection lost"));
-    loadQueueDjStatus.mockRejectedValueOnce(new Error("Connection lost"));
-    loadStatus.mockRejectedValueOnce(new Error("Connection lost"));
-
-    const menuItems = getPlayerMenuItems(makePlayer(), makeQueue(), {
-      context: "queue",
+  it("names the protocol an app from outside plays on", () => {
+    const player = makePlayer({
+      source_list: [
+        playerSource({ id: "kitchen", name: "Queue", passive: false }),
+        playerSource({ id: "youtube", name: "YouTube" }),
+      ],
+      active_source: "youtube",
+      active_output_protocol: null,
+      protocols: [
+        {
+          protocol_id: "cast-1",
+          domain: "chromecast",
+          provider: "chromecast",
+          role: ProtocolRole.AUDIO,
+          available: true,
+          active: true,
+        },
+      ],
     });
 
-    // The rejections settle on a microtask; flushing here is what would
-    // surface them as unhandled if the call sites didn't catch.
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(menuItems.map((item) => item.label)).toContain("ai_dj");
+    expect(sourceEntries(player).map((item) => item.text)).toEqual([
+      "Queue",
+      "YouTube • Chromecast",
+    ]);
   });
+
+  it("names the player a source belongs to below its name", () => {
+    api.players = {
+      den: makePlayer({ player_id: "den", name: "Den" }),
+    } as unknown as typeof api.players;
+    const player = makePlayer({
+      source_list: [
+        playerSource({ id: "kitchen", name: "Queue", passive: false }),
+        playerSource({
+          id: "den-line-in",
+          name: "Line In",
+          passive: false,
+          owner_player_id: "den",
+        }),
+      ],
+    });
+
+    expect(
+      sourceEntries(player).map(({ text, subtitle }) => ({ text, subtitle })),
+    ).toEqual([
+      { text: "Line In", subtitle: "Den" },
+      { text: "Queue", subtitle: undefined },
+    ]);
+  });
+
+  it("tells apart sources that share a name, sorted by their player", () => {
+    api.players = {
+      den: makePlayer({ player_id: "den", name: "Den" }),
+      attic: makePlayer({ player_id: "attic", name: "Attic" }),
+    } as unknown as typeof api.players;
+    const lineIn = (owner: string) =>
+      playerSource({
+        id: `${owner}-line-in`,
+        name: "Line In",
+        passive: false,
+        owner_player_id: owner,
+      });
+    const player = makePlayer({
+      source_list: [
+        playerSource({ id: "kitchen", name: "Queue", passive: false }),
+        lineIn("den"),
+        lineIn("attic"),
+      ],
+    });
+
+    const entries = sourceEntries(player);
+    expect(entries.map(({ text, subtitle }) => [text, subtitle])).toEqual([
+      ["Line In", "Attic"],
+      ["Line In", "Den"],
+      ["Queue", undefined],
+    ]);
+    // the menu renders an entry per label, so each must be unique
+    expect(new Set(entries.map((item) => item.label)).size).toBe(3);
+  });
+
+  function sourceEntries(player: Player): ContextMenuItem[] {
+    return (
+      getPlayerMenuItems(player, undefined, { context: "player" }).find(
+        (item) => item.label === "select_source",
+      )?.subItems ?? []
+    );
+  }
 });
 
 describe("visualizer menu entry", () => {
@@ -1166,5 +1241,177 @@ describe("shuffle and repeat", () => {
 
     expect(shown).not.toContain("shuffle_enable");
     expect(shown).not.toContain("select_repeat_mode");
+  });
+});
+
+describe("transfer queue", () => {
+  function transferItems(players: Player[]): ContextMenuItem[] {
+    api.players = Object.fromEntries(
+      players.map((p) => [p.player_id, p]),
+    ) as unknown as typeof api.players;
+    const menuItems = getPlayerMenuItems(
+      makePlayer(),
+      makeQueue({ active: true, items: 3 }),
+      { context: "queue" },
+    );
+    return (
+      menuItems.find((item) => item.label === "transfer_queue")?.subItems ?? []
+    );
+  }
+
+  async function targetOf(item: ContextMenuItem): Promise<string> {
+    await Promise.resolve(item.action?.());
+    return vi.mocked(api.queueCommandTransfer).mock.lastCall![1];
+  }
+
+  async function targetsOf(items: ContextMenuItem[]): Promise<string[]> {
+    const ids: string[] = [];
+    for (const item of items) ids.push(await targetOf(item));
+    return ids;
+  }
+
+  function target(overrides: Partial<Player>): Player {
+    return makePlayer({
+      enabled: true,
+      available: true,
+      output_protocols: [],
+      group_members: [],
+      ...overrides,
+    });
+  }
+
+  it("offers this device first even though it is hidden", async () => {
+    const items = transferItems([
+      target({ player_id: "kitchen" }),
+      target({ player_id: "attic", name: "Attic" }),
+      target({ player_id: "this_browser", hide_in_ui: true, private: true }),
+      target({ player_id: "garage", name: "Garage", hide_in_ui: true }),
+    ]);
+
+    expect(await targetsOf(items)).toEqual(["this_browser", "attic"]);
+    expect(items.map((item) => item.separatorAfter)).toEqual([true, false]);
+  });
+
+  it("shows the icon the user picked for this device", async () => {
+    const [device] = transferItems([
+      target({
+        player_id: "this_browser",
+        hide_in_ui: true,
+        private: true,
+        icon: "headphones",
+      }),
+    ]);
+
+    expect(device.icon).toBe(getLucideIcon("headphones"));
+  });
+
+  it("leaves out the separator when this device is the only target", async () => {
+    const items = transferItems([
+      target({ player_id: "this_browser", hide_in_ui: true, private: true }),
+    ]);
+
+    expect(items[0].separatorAfter).toBe(false);
+  });
+
+  it("offers this device while it plays in the source group", async () => {
+    const items = transferItems([
+      target({
+        player_id: "this_browser",
+        hide_in_ui: true,
+        private: true,
+        synced_to: "kitchen",
+      }),
+      target({ player_id: "attic", synced_to: "kitchen" }),
+    ]);
+
+    expect(await targetsOf(items)).toEqual(["this_browser"]);
+  });
+
+  it("unlocks this tab's audio before moving the queue to it", async () => {
+    vi.mocked(api.queueCommandTransfer).mockClear();
+    webPlayerMock.unlockAudio.mockClear();
+    const [device] = transferItems([
+      target({ player_id: "this_browser", hide_in_ui: true, private: true }),
+    ]);
+
+    await Promise.resolve(device.action?.());
+
+    expect(webPlayerMock.unlockAudio).toHaveBeenCalledOnce();
+    expect(api.queueCommandTransfer).toHaveBeenCalledWith(
+      expect.anything(),
+      "this_browser",
+    );
+  });
+
+  it("keeps the queue when this tab cannot play audio", async () => {
+    const { toast } = await import("vue-sonner");
+    vi.mocked(api.queueCommandTransfer).mockClear();
+    webPlayerMock.unlockAudio.mockResolvedValueOnce(false);
+    const [device] = transferItems([
+      target({ player_id: "this_browser", hide_in_ui: true, private: true }),
+    ]);
+
+    await Promise.resolve(device.action?.());
+
+    expect(api.queueCommandTransfer).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it("does not unlock audio when another tab plays for this device", async () => {
+    webPlayerMock.tabMode = "controls_only";
+    webPlayerMock.unlockAudio.mockClear();
+    try {
+      const [device] = transferItems([
+        target({ player_id: "this_browser", hide_in_ui: true, private: true }),
+      ]);
+
+      expect(await targetOf(device)).toBe("this_browser");
+      expect(webPlayerMock.unlockAudio).not.toHaveBeenCalled();
+    } finally {
+      webPlayerMock.tabMode = "sendspin";
+    }
+  });
+
+  it("does not unlock audio for another player", async () => {
+    webPlayerMock.unlockAudio.mockClear();
+    const [attic] = transferItems([target({ player_id: "attic" })]);
+
+    expect(await targetOf(attic)).toBe("attic");
+    expect(webPlayerMock.unlockAudio).not.toHaveBeenCalled();
+  });
+  it("offers this device when it is the synced member the menu shows", async () => {
+    api.players = Object.fromEntries(
+      [
+        target({ player_id: "kitchen" }),
+        target({
+          player_id: "this_browser",
+          hide_in_ui: true,
+          private: true,
+          synced_to: "kitchen",
+        }),
+      ].map((p) => [p.player_id, p]),
+    ) as unknown as typeof api.players;
+    const items =
+      getPlayerMenuItems(
+        target({ player_id: "this_browser", synced_to: "kitchen" }),
+        makeQueue({ queue_id: "kitchen", active: true, items: 3 }),
+        { context: "queue" },
+      ).find((item) => item.label === "transfer_queue")?.subItems ?? [];
+
+    expect(await targetsOf(items)).toEqual(["this_browser"]);
+  });
+
+  it("marks a target that leads a group with its member count", async () => {
+    const [device] = transferItems([
+      target({
+        player_id: "this_browser",
+        hide_in_ui: true,
+        private: true,
+        group_members: ["this_browser", "attic"],
+      }),
+      target({ player_id: "attic", synced_to: "this_browser" }),
+    ]);
+
+    expect(device.label).toMatch(/\+1$/);
   });
 });

@@ -1,99 +1,70 @@
 <template>
-  <section class="flex flex-col gap-4">
-    <p class="text-muted-foreground text-sm">{{ $t(descriptionKey) }}</p>
-
-    <!-- fixed minimum height so the step does not jump once providers load -->
-    <div class="min-h-24">
-      <ItemGroup v-if="configured.length > 0" class="gap-2">
-        <Item
-          v-for="provider in configured"
+  <div>
+    <OnboardingInvitation :features="features" :set-up="configured.length > 0">
+      <OnboardingList>
+        <OnboardingAddRow
+          :label="$t(addLabelKey)"
+          data-testid="onboarding-add-provider"
+          @click="showAddProviderDialog = true"
+        />
+        <ConfiguredProviderItem
+          v-for="provider in shown"
           :key="provider.instance_id"
-          variant="outline"
-          size="sm"
+          :provider="provider"
           data-testid="onboarding-configured-provider"
-        >
-          <ItemMedia>
-            <ProviderIcon :domain="provider.domain" :size="32" />
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle>{{ provider.name }}</ItemTitle>
-          </ItemContent>
-          <ItemActions>
-            <!-- a provider that is set up but switched off or broken is no tick -->
-            <Check
-              v-if="!provider.needsAttention"
-              class="text-primary size-4"
-              aria-hidden="true"
-            />
-            <TriangleAlert
-              v-else
-              class="text-muted-foreground size-4"
-              :aria-label="$t('onboarding.needs_attention')"
-              :title="$t('onboarding.needs_attention')"
-            />
-          </ItemActions>
-        </Item>
-      </ItemGroup>
-
-      <Empty v-else class="border-border rounded-md border border-dashed py-6">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <component :is="icon" />
-          </EmptyMedia>
-          <EmptyTitle>{{ $t("onboarding.nothing_configured") }}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    </div>
-
-    <div>
-      <Button
-        :variant="configured.length > 0 ? 'secondary' : 'default'"
-        data-testid="onboarding-add-provider"
-        @click="showAddProviderDialog = true"
-      >
-        <Plus class="size-4" />
-        {{ $t(addLabelKey) }}
-      </Button>
-    </div>
+        />
+        <!-- the list takes list items only, so the button gets one of its own -->
+        <div v-if="sorted.length > COLLAPSED_COUNT" role="listitem">
+          <Button
+            variant="ghost"
+            class="text-muted-foreground w-full rounded-none"
+            data-testid="onboarding-show-all-providers"
+            :aria-expanded="showAll"
+            @click="showAll = !showAll"
+          >
+            {{
+              showAll
+                ? $t("show_less")
+                : $t("onboarding.show_all", { count: configured.length })
+            }}
+          </Button>
+        </div>
+      </OnboardingList>
+    </OnboardingInvitation>
 
     <AddProviderDialog
       v-model:show="showAddProviderDialog"
       :provider-type="providerType"
+      :audio-source-only="connectingApps"
     />
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
-import ProviderIcon from "@/components/ProviderIcon.vue";
+import ConfiguredProviderItem from "@/components/onboarding/ConfiguredProviderItem.vue";
+import OnboardingAddRow from "@/components/onboarding/OnboardingAddRow.vue";
+import OnboardingInvitation, {
+  type InvitationFeature,
+} from "@/components/onboarding/OnboardingInvitation.vue";
+import OnboardingList from "@/components/onboarding/OnboardingList.vue";
 import { Button } from "@/components/ui/button";
 import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemGroup,
-  ItemMedia,
-  ItemTitle,
-} from "@/components/ui/item";
-import { configuredProviders } from "@/composables/useOnboarding";
-import type { OnboardingStepId } from "@/helpers/onboarding";
+  configuredAudioSourcePlugins,
+  configuredProviders,
+} from "@/composables/useOnboarding";
+import type { OnboardingStepId, StepPrimaryAction } from "@/helpers/onboarding";
 import { ProviderType } from "@/plugins/api/interfaces";
 import AddProviderDialog from "@/views/settings/AddProviderDialog.vue";
 import {
-  Check,
-  Music,
+  Airplay,
+  AudioLines,
+  HardDrive,
+  Headphones,
+  Music2,
   Plus,
-  Puzzle,
-  Speaker,
-  TriangleAlert,
+  Radio,
 } from "@lucide/vue";
-import { match } from "ts-pattern";
-import { computed, markRaw, ref } from "vue";
+import { computed, markRaw, ref, watch } from "vue";
 
 const props = defineProps<{
   providerType: ProviderType;
@@ -108,27 +79,77 @@ defineEmits<{
 }>();
 
 const showAddProviderDialog = ref(false);
+// the players have a step of their own, so this one is the music sources or
+// the plugins that let the music apps play to Music Assistant
+const connectingApps = computed(
+  () => props.providerType === ProviderType.PLUGIN,
+);
 
-const configured = computed(() => configuredProviders(props.providerType));
+const configured = computed(() =>
+  connectingApps.value
+    ? configuredAudioSourcePlugins()
+    : configuredProviders(props.providerType),
+);
 
-const descriptionKey = computed(() =>
-  match(props.providerType)
-    .with(ProviderType.PLAYER, () => "onboarding.steps.players.description")
-    .with(ProviderType.PLUGIN, () => "onboarding.steps.plugins.description")
-    .otherwise(() => "onboarding.steps.music_sources.description"),
+// a long list is cut short, with the ones needing attention first so they
+// are never the ones hidden
+const COLLAPSED_COUNT = 5;
+const showAll = ref(false);
+const sorted = computed(() =>
+  [...configured.value].sort(
+    (a, b) => Number(b.needsAttention) - Number(a.needsAttention),
+  ),
+);
+const shown = computed(() =>
+  showAll.value ? sorted.value : sorted.value.slice(0, COLLAPSED_COUNT),
+);
+// one just added would land past the cut, so the whole list opens to show it
+watch(
+  () => configured.value.length,
+  (count, previous) => {
+    if (count > previous && count > COLLAPSED_COUNT) showAll.value = true;
+  },
 );
 
 const addLabelKey = computed(() =>
-  match(props.providerType)
-    .with(ProviderType.PLAYER, () => "settings.add_player_provider")
-    .with(ProviderType.PLUGIN, () => "settings.add_plugin_provider")
-    .otherwise(() => "settings.add_music_provider"),
+  connectingApps.value
+    ? "onboarding.steps.plugins.connect"
+    : "settings.add_music_provider",
 );
 
-const icon = computed(() =>
-  match(props.providerType)
-    .with(ProviderType.PLAYER, () => markRaw(Speaker))
-    .with(ProviderType.PLUGIN, () => markRaw(Puzzle))
-    .otherwise(() => markRaw(Music)),
+const MUSIC_SOURCE_FEATURES: readonly InvitationFeature[] = [
+  {
+    icon: Headphones,
+    labelKey: "onboarding.steps.music_sources.features.streaming",
+  },
+  {
+    icon: HardDrive,
+    labelKey: "onboarding.steps.music_sources.features.files",
+  },
+  { icon: Radio, labelKey: "onboarding.steps.music_sources.features.radio" },
+];
+const MUSIC_APP_FEATURES: readonly InvitationFeature[] = [
+  { icon: Music2, labelKey: "onboarding.steps.plugins.features.apps" },
+  {
+    icon: AudioLines,
+    labelKey: "onboarding.steps.plugins.features.spotify_connect",
+  },
+  { icon: Airplay, labelKey: "onboarding.steps.plugins.features.airplay" },
+];
+
+const features = computed(() =>
+  connectingApps.value ? MUSIC_APP_FEATURES : MUSIC_SOURCE_FEATURES,
 );
+// until one is set up, adding one is the step's main button
+const primaryAction = computed<StepPrimaryAction | undefined>(() =>
+  configured.value.length > 0
+    ? undefined
+    : {
+        labelKey: addLabelKey.value,
+        icon: markRaw(Plus),
+        run: () => (showAddProviderDialog.value = true),
+      },
+);
+
+defineExpose({ primaryAction });
 </script>

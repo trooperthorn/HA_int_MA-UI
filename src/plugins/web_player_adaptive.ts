@@ -69,8 +69,7 @@ const CONNECTION_RTT_SLOW_MS = 300;
 /** The browser's connection hint, or null where it offers none. */
 export function readConnection(): ConnectionHint | null {
   const connection = connectionTarget() as
-    | (EventTarget & ConnectionHint)
-    | null;
+    (EventTarget & ConnectionHint) | null;
   if (!connection) return null;
   return {
     effectiveType: connection.effectiveType,

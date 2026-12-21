@@ -138,7 +138,9 @@ import {
 } from "@/plugins/api/interfaces";
 import { eventbus } from "@/plugins/eventbus";
 import type { GridItem } from "../columns";
+import { toggleFavorite } from "../favorites";
 import { ensurePlayer } from "../playerGate";
+import { playRequest } from "../playRequest";
 
 const props = withDefaults(
   defineProps<{
@@ -340,7 +342,7 @@ const actions = computed<PaneAction[]>(() => {
               props.parentItem,
             );
           } else {
-            void api.playMedia(all);
+            void api.playMedia(playRequest(all));
           }
         });
       },
@@ -351,7 +353,7 @@ const actions = computed<PaneAction[]>(() => {
       label: t("play_next"),
       run: () =>
         void ensurePlayer().then((ready) => {
-          if (ready) void api.playMedia(all, QueueOption.NEXT);
+          if (ready) void api.playMedia(playRequest(all), QueueOption.NEXT);
         }),
     },
     {
@@ -360,7 +362,7 @@ const actions = computed<PaneAction[]>(() => {
       label: t("library_manager.selected.add_to_queue"),
       run: () =>
         void ensurePlayer().then((ready) => {
-          if (ready) void api.playMedia(all, QueueOption.ADD);
+          if (ready) void api.playMedia(playRequest(all), QueueOption.ADD);
         }),
     },
   ];
@@ -370,7 +372,7 @@ const actions = computed<PaneAction[]>(() => {
       icon: Heart,
       label: current.favorite ? t("favorites_remove") : t("favorites_add"),
       active: !!current.favorite,
-      run: () => api.toggleFavorite(current),
+      run: () => toggleFavorite(current),
     });
   }
   if (all.every((entry) => entry.media_type === MediaType.TRACK)) {

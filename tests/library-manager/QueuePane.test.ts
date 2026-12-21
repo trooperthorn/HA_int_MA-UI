@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   playMedia: vi.fn(async () => {}),
   focusCurrent: vi.fn(),
   visibleSeen: [] as boolean[],
+  setAutoplay: vi.fn(),
+  autoplayEnabled: { value: false },
+  repeatLocked: { value: false },
 }));
 
 vi.mock("@/plugins/api", () => {
@@ -78,6 +81,8 @@ vi.mock("@/layouts/default/PlayerOSD/useFullscreenQueue", async () => {
         upNextCount: computed(() => 1),
         queueEnded: computed(() => false),
         totalSize: computed(() => 180),
+        hasAutoplayItems: computed(() => true),
+        playingFrom: computed(() => [{ uri: "library://album/1" }]),
         measureRow: vi.fn(),
         playerActive: computed(() => true),
         hoveredMarqueeSync: undefined,
@@ -104,9 +109,33 @@ vi.mock("@/layouts/default/PlayerOSD/QueueListItem.vue", () => ({
   },
 }));
 
-vi.mock("@/layouts/default/PlayerOSD/QueueModeBanner.vue", () => ({
-  default: { name: "QueueModeBanner", template: "<i class='banner' />" },
+vi.mock("@/layouts/default/PlayerOSD/QueueContextBar.vue", () => ({
+  default: {
+    name: "QueueContextBar",
+    props: ["containers"],
+    template: "<i class='context-bar'>{{ containers.length }}</i>",
+  },
 }));
+
+vi.mock("@/layouts/default/PlayerOSD/QueueAutoplayFooter.vue", () => ({
+  default: {
+    name: "QueueAutoplayFooter",
+    props: ["hasAutoplayItems"],
+    template: "<i class='autoplay-footer'>{{ hasAutoplayItems }}</i>",
+  },
+}));
+
+vi.mock("@/layouts/default/PlayerOSD/useQueueModes", async () => {
+  const { computed } = await import("vue");
+  return {
+    useQueueModes: () => ({
+      autoplayApplicable: computed(() => true),
+      autoplayEnabled: mocks.autoplayEnabled,
+      repeatLocked: mocks.repeatLocked,
+      setAutoplay: mocks.setAutoplay,
+    }),
+  };
+});
 
 enableAutoUnmount(afterEach);
 
@@ -122,6 +151,8 @@ describe("QueuePane", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.visibleSeen.length = 0;
+    mocks.autoplayEnabled.value = false;
+    mocks.repeatLocked.value = false;
   });
 
   it("renders the queue with its dividers and the position", () => {
@@ -135,7 +166,24 @@ describe("QueuePane", () => {
     expect(wrapper.text()).toContain("now_playing");
     expect(wrapper.text()).toContain("up_next");
     expect(wrapper.find(".queue-pane__count").text()).toBe("2 / 3");
-    expect(wrapper.find(".banner").exists()).toBe(true);
+    expect(wrapper.find(".context-bar").text()).toBe("1");
+    expect(wrapper.find(".autoplay-footer").text()).toBe("true");
+  });
+
+  it("switches autoplay from the head, unless repeat locks it", async () => {
+    const wrapper = mountPane();
+    const toggle = wrapper.find("button[aria-label='autoplay']");
+    expect(toggle.attributes("aria-pressed")).toBe("false");
+    await toggle.trigger("click");
+    expect(mocks.setAutoplay).toHaveBeenCalledWith(true);
+
+    mocks.setAutoplay.mockClear();
+    mocks.autoplayEnabled.value = true;
+    mocks.repeatLocked.value = true;
+    const locked = mountPane().find("button[aria-label='autoplay']");
+    expect(locked.attributes("aria-pressed")).toBe("false");
+    await locked.trigger("click");
+    expect(mocks.setAutoplay).not.toHaveBeenCalled();
   });
 
   it("plays and removes rows from the keyboard, and clears the queue", async () => {

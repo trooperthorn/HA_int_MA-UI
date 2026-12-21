@@ -16,7 +16,8 @@ import {
   isMediaSessionDisabled,
   resetMediaSession,
 } from "@/helpers/mediaSession";
-import { getDeviceName, resolvePlayerQueue } from "@/plugins/api/helpers";
+import { resolvePlayerQueue } from "@/plugins/api/helpers";
+import { getWebPlayerName } from "@/helpers/players";
 import { SendspinPlayer } from "@sendspin/sendspin-js";
 
 import almostSilentMp3 from "@/assets/almost_silent.mp3";
@@ -26,6 +27,7 @@ import { PlaybackState } from "@/plugins/api/interfaces";
 import { store } from "@/plugins/store";
 import {
   webPlayer,
+  webPlayerOutput,
   isPlaybackMode,
   registerWebPlayerAudioUnlock,
   clearWebPlayerAudioUnlock,
@@ -56,7 +58,7 @@ import {
   rungForConnection,
 } from "@/plugins/web_player_adaptive";
 import type { ConfigValueType } from "@/plugins/api/interfaces";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
 import { useRoute } from "vue-router";
 
 // Properties
@@ -90,32 +92,33 @@ let unmounted = false;
 // iOS only lets audio start inside a user gesture, but listen-in audio starts
 // asynchronously (after the server groups this player), so the library would
 // otherwise unlock its audio outside the gesture and stay silent.
-const primeAudio = () => {
-  if (!isIOS) return true;
+const primeAudio = (): Promise<boolean> | false => {
   if (!player) return false;
-  void player.unlock().catch((error) => {
-    console.debug("Sendspin: failed to prime audio for listen-in", error);
-  });
-  return true;
+  if (!isIOS) return Promise.resolve(true);
+  return player.unlock().then(
+    () => true,
+    (error) => {
+      console.debug("Sendspin: failed to prime audio for listen-in", error);
+      return false;
+    },
+  );
 };
 
 // Reactive state
 const isPlaying = ref(false);
 // this browser's last volume, so a new session doesn't start at full volume
-const volume = ref(loadSavedVolume());
-const muted = ref(false);
+const volume = toRef(webPlayerOutput, "volume");
+volume.value = loadSavedVolume();
+const muted = toRef(webPlayerOutput, "muted");
 const playerState = ref<"synchronized" | "error">("synchronized");
 
 // Watch for volume/mute changes from UI
-watch(volume, (newVolume) => {
+// One watcher for both: each SDK setter reports the full player state back
+// through onStateChange, which would overwrite a pending change of the other.
+watch([volume, muted], ([newVolume, newMuted]) => {
   localStorage.setItem(VOLUME_STORAGE_KEY, String(newVolume));
   if (player) {
     player.setVolume(newVolume);
-  }
-});
-
-watch(muted, (newMuted) => {
-  if (player) {
     player.setMuted(newMuted);
   }
 });
@@ -199,7 +202,7 @@ watch(
   { immediate: true },
 );
 
-// On desktop sendspin plays through Web Audio, which is not a media element.
+// The builtin sendspin player plays through Web Audio, which is not a media element.
 // Once that goes quiet on pause the browser drops the media session and the
 // OS gives the media keys to another app. The silent element keeps the
 // session alive there too. On mobile the sendspin audio element does that.
@@ -215,6 +218,8 @@ watch(
     metadataPlayerId,
     silentAudioBacksSession,
     () => webPlayer.interacted,
+    // The element only exists after mount, so the first run above bails out
+    silentAudioRef,
   ],
   ([activeState, ownState, disabled, targetPlayerId, backs, interacted]) => {
     if (silentAudioInterval) {
@@ -268,11 +273,14 @@ watch(
       // Web player is the source. Use the server's player state: the library's
       // isPlaying only follows stream start/end, so it can stay true while
       // paused and the OS would then send pause instead of play.
-      // Show as paused if player has error.
-      const playing = ownState
-        ? ownState === PlaybackState.PLAYING
-        : isPlaying.value;
-      state = playing && pState !== "error" ? "playing" : "paused";
+      // Show as paused if player has error. Without a server player (e.g.
+      // disconnected) there is nothing to report.
+      if (!ownState) {
+        state = "none";
+      } else {
+        const playing = ownState === PlaybackState.PLAYING;
+        state = playing && pState !== "error" ? "playing" : "paused";
+      }
     } else {
       // Active player is the source
       const activeState = store.activePlayer?.playback_state;
@@ -366,9 +374,17 @@ function startPlayer() {
         // Use a placeholder URL - the WebSocket interceptor will route through WebRTC
         // The URL just needs to be valid and contain "/sendspin" for the interceptor
         player = new SendspinPlayer({
-          baseUrl: "http://sendspin.local",
+          url: "ws://sendspin.local/sendspin",
           audioElement,
-          clientName: getDeviceName(),
+          // Shared guest accounts have no person to name the device after
+          clientName: getWebPlayerName(
+            authManager.isGuestAccessSession() ||
+              authManager.isDashboardViewer()
+              ? undefined
+              : store.currentUser,
+          ),
+          manufacturer: navigator.vendor || "Unknown",
+          softwareVersion: navigator.userAgent || "Unknown",
           // How the server recognizes us as its built-in player rather than a
           // third-party client that has to be paired by hand.
           productName: "Web Player",
@@ -430,12 +446,15 @@ function startPlayer() {
           },
         });
         // set before connecting so the server is told the saved volume, not the default
+        const mutedBeforeStart = muted.value;
         player.setVolume(volume.value);
+        // setVolume reports the SDK's restored mute back; keep a mute set before the player existed
+        if (mutedBeforeStart) player.setMuted(true);
 
         return player.connect().then(() => {
+          if (!unmounted) webPlayer.audio_ready = true;
           webPlayerStatus.connected = true;
           reportFormat();
-          registerPairing();
           startAdaptive();
           // the server keeps a preferred format per player; the bitrate
           // the rung asks for has to be there on every fresh session
@@ -445,6 +464,7 @@ function startPlayer() {
               effective.value.bitrate,
             );
           }
+          return registerPairing();
         });
       })
       .catch((error) => {
@@ -537,7 +557,7 @@ async function applyServerFormat(
 function restartPlayer() {
   if (!player) return;
   logWebPlayerEvent("info", "restarting the player to advertise a codec");
-  player.disconnect("restart");
+  player.destroy("restart");
   player = null;
   webPlayerStatus.connected = false;
   webPlayerStatus.codec = null;
@@ -651,16 +671,6 @@ onMounted(() => {
 
   registerWebPlayerAudioUnlock(primeAudio);
 
-  // If the silent audio backs the session, play it now that silentAudioRef exists
-  if (
-    silentAudioBacksSession.value &&
-    !mediaSessionDisabled.value &&
-    webPlayer.interacted &&
-    silentAudioRef.value
-  ) {
-    silentAudioRef.value.play().catch(() => {});
-  }
-
   startPlayer();
 
   // Audio element event listeners for mobile MediaSession resilience
@@ -689,6 +699,7 @@ onMounted(() => {
 // Cleanup on unmount
 onBeforeUnmount(() => {
   unmounted = true;
+  webPlayer.audio_ready = false;
   clearWebPlayerAudioUnlock(primeAudio);
   if (player) {
     // The server holds a player registered for minutes after a "restart"
@@ -700,7 +711,7 @@ onBeforeUnmount(() => {
       "info",
       `player torn down (${reason}), api ${String(api.state?.value ?? "?")}`,
     );
-    player.disconnect(reason);
+    player.destroy(reason);
     player = null;
     webPlayerStatus.connected = false;
     webPlayerStatus.codec = null;
@@ -727,7 +738,9 @@ function getTargetPlayerId(): string | undefined {
 }
 
 function hasSomethingToPlay(playerId: string): boolean {
-  const queue = resolvePlayerQueue(api.players[playerId]);
+  const player = api.players[playerId];
+  if (!player) return false;
+  const queue = resolvePlayerQueue(player);
   return !queue || queue.items > 0;
 }
 

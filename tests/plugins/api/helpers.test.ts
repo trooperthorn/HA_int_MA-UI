@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 
 const mocks = vi.hoisted(() => ({
   apiState: { value: "connected" as string },
+  getProvider: vi.fn(),
+  getProviderManifest: vi.fn(),
 }));
 
 vi.mock("@/plugins/api", async () => {
@@ -16,6 +18,8 @@ vi.mock("@/plugins/api", async () => {
       providers: {},
       queues: {},
       state: mocks.apiState,
+      getProvider: mocks.getProvider,
+      getProviderManifest: mocks.getProviderManifest,
     },
     ConnectionState: { INITIALIZED: "initialized" },
   };
@@ -23,10 +27,14 @@ vi.mock("@/plugins/api", async () => {
 
 import api from "@/plugins/api";
 import {
+  getDeviceName,
   getPlaylistMigrationProviders,
   getProviderRootDomain,
+  mappedServices,
   isAudioSource,
+  isExternalItem,
   isQueueInfiniteStream,
+  isUnmatchedExternalItem,
   queueSourceCrossfadeProvider,
   resolvePlayerQueue,
   waitForApiInitialization,
@@ -42,12 +50,17 @@ import type {
   PlayableMediaItemType,
   Player,
   ProviderInstance,
+  ProviderMapping,
   QueueItem,
 } from "@/plugins/api/interfaces";
+import { album } from "../../fixtures/album";
+import { itemMapping } from "../../fixtures/itemMapping";
 import { playerQueue } from "../../fixtures/playerQueue";
 import { playlist } from "../../fixtures/playlist";
+import { providerInstance } from "../../fixtures/providerInstance";
 import { providerMapping } from "../../fixtures/providerMapping";
 import { queueItem } from "../../fixtures/queueItem";
+import { track } from "../../fixtures/track";
 
 describe("isAudioSource", () => {
   it("returns true for AUDIO_SOURCE media type", () => {
@@ -70,6 +83,68 @@ describe("isAudioSource", () => {
 
   it("returns false for undefined", () => {
     expect(isAudioSource(undefined)).toBe(false);
+  });
+});
+
+describe("isExternalItem", () => {
+  it("is true for an item known only by an external id", () => {
+    expect(
+      isExternalItem(
+        track({
+          item_id: "musicbrainz_recordingid:rec-1",
+          provider: "external",
+        }),
+      ),
+    ).toBe(true);
+    // a track's album, as an item mapping in the same form
+    expect(
+      isExternalItem(
+        itemMapping({ item_id: "isrc:USRC17607839", provider: "external" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("is false for items of the library and of a music service", () => {
+    expect(isExternalItem(album({ provider: "library" }))).toBe(false);
+    expect(isExternalItem(track({ provider: "spotify" }))).toBe(false);
+  });
+});
+
+describe("isUnmatchedExternalItem", () => {
+  const release = (mappings: ProviderMapping[] = []) =>
+    album({
+      item_id: "musicbrainz_releasegroupid:rg-1",
+      provider: "external",
+      provider_mappings: mappings,
+    });
+
+  beforeEach(() => {
+    api.providers["test_provider--1"] = providerInstance();
+  });
+
+  afterEach(() => {
+    delete api.providers["test_provider--1"];
+  });
+
+  it("is true for an external item no music service is known to have", () => {
+    expect(isUnmatchedExternalItem(release())).toBe(true);
+    expect(
+      isUnmatchedExternalItem(release([providerMapping({ available: false })])),
+    ).toBe(true);
+  });
+
+  it("is false for an external item one of the user's services has", () => {
+    expect(isUnmatchedExternalItem(release([providerMapping()]))).toBe(false);
+  });
+
+  it("is true while that service is unavailable", () => {
+    api.providers["test_provider--1"] = providerInstance({ available: false });
+
+    expect(isUnmatchedExternalItem(release([providerMapping()]))).toBe(true);
+  });
+
+  it("is false for items of the library and of a music service", () => {
+    expect(isUnmatchedExternalItem(album({ provider: "library" }))).toBe(false);
   });
 });
 
@@ -269,6 +344,7 @@ describe("getPlaylistMigrationProviders", () => {
     ],
     available: true,
     is_streaming_provider: true,
+    supported_artist_types: [],
     ...overrides,
   });
 
@@ -381,5 +457,124 @@ describe("getPlaylistMigrationProviders", () => {
         .map((p) => p.instance_id)
         .sort(),
     ).toEqual(["builtin", "spotify--1"]);
+  });
+});
+
+describe("mappedServices", () => {
+  const SPOTIFY = { name: "Spotify", domain: "spotify" };
+
+  const item = (
+    ...mappings: Array<{ domain: string; instance: string; url?: string }>
+  ) => ({
+    provider_mappings: mappings.map(({ domain, instance, url = null }) => ({
+      provider_domain: domain,
+      provider_instance: instance,
+      url,
+    })) as ProviderMapping[],
+  });
+
+  beforeEach(() => {
+    mocks.getProvider.mockReset();
+    mocks.getProviderManifest.mockReset();
+  });
+
+  it("lists a service once, however many accounts of it are mapped", () => {
+    mocks.getProviderManifest.mockReturnValue(SPOTIFY);
+
+    expect(
+      mappedServices(
+        item(
+          { domain: "spotify", instance: "spotify--one" },
+          { domain: "spotify", instance: "spotify--two" },
+        ),
+      ),
+    ).toEqual([{ domain: "spotify", name: "Spotify" }]);
+  });
+
+  it("names the service, not the account it is configured as", () => {
+    mocks.getProviderManifest.mockReturnValue(SPOTIFY);
+    mocks.getProvider.mockReturnValue({ name: "Spotify [account]" });
+
+    expect(
+      mappedServices(item({ domain: "spotify", instance: "spotify--one" })),
+    ).toEqual([{ domain: "spotify", name: "Spotify" }]);
+  });
+
+  it("falls back to the instance name when the service has no manifest", () => {
+    mocks.getProvider.mockReturnValue({ name: "My files" });
+
+    expect(
+      mappedServices(item({ domain: "filesystem_smb", instance: "smb--one" })),
+    ).toEqual([{ domain: "filesystem_smb", name: "My files" }]);
+  });
+
+  it("links to the first web page any account of the service has", () => {
+    mocks.getProviderManifest.mockReturnValue(SPOTIFY);
+
+    expect(
+      mappedServices(
+        item(
+          { domain: "spotify", instance: "spotify--one" },
+          { domain: "spotify", instance: "spotify--path", url: "/music/a" },
+          { domain: "spotify", instance: "spotify--two", url: "https://a" },
+          { domain: "spotify", instance: "spotify--three", url: "https://b" },
+        ),
+      ),
+    ).toEqual([{ domain: "spotify", name: "Spotify", url: "https://a" }]);
+  });
+
+  // a local file's link is its path, which a browser cannot open
+  it("does not link a path", () => {
+    mocks.getProvider.mockReturnValue({ name: "Local files" });
+
+    expect(
+      mappedServices(
+        item({ domain: "filesystem_local", instance: "fs", url: "ZZ Top" }),
+      ),
+    ).toEqual([{ domain: "filesystem_local", name: "Local files" }]);
+  });
+
+  // the server sends mappings whose provider fields are the string "None";
+  // there is no service to name, so the chip row is better off without them
+  it("leaves out a mapping nothing can name", () => {
+    mocks.getProviderManifest.mockImplementation((domain: string) =>
+      domain === "spotify" ? SPOTIFY : undefined,
+    );
+
+    expect(
+      mappedServices(
+        item(
+          { domain: "spotify", instance: "spotify--one" },
+          { domain: "None", instance: "None" },
+        ),
+      ),
+    ).toEqual([{ domain: "spotify", name: "Spotify" }]);
+  });
+});
+
+describe("getDeviceName", () => {
+  const originalUserAgent = Object.getOwnPropertyDescriptor(
+    navigator,
+    "userAgent",
+  );
+
+  afterEach(() => {
+    if (originalUserAgent) {
+      Object.defineProperty(navigator, "userAgent", originalUserAgent);
+    } else {
+      Reflect.deleteProperty(navigator, "userAgent");
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it("names the browser and device this app runs on", () => {
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+
+    expect(getDeviceName()).toBe("Web (Chrome on Mac)");
   });
 });

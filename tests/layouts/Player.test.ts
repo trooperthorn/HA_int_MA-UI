@@ -31,6 +31,7 @@ vi.mock("@/plugins/store", async () => {
       activePlayer: undefined,
       activePlayerId: undefined,
       curQueueItem: undefined,
+      enabledPlugins: new Set<string>(),
     }),
   };
 });
@@ -134,6 +135,26 @@ describe("Player floating mobile bar", () => {
     expect(player.findComponent(PlayerBarMobileVolumeSheet).props("open")).toBe(
       false,
     );
+  });
+
+  // the bar stays usable under the sheet, so the slider that opened it is
+  // also how it closes again
+  it("closes the volume sheet on a second tap on the bar's slider", async () => {
+    mockStore.activePlayer = { player_id: "p1" } as PlayerModel;
+    const player = mountPlayer(true);
+    const slider = player.findComponent(PlayerVolume);
+
+    await slider.vm.$emit("toggle-group-expansion");
+    await slider.vm.$emit("toggle-group-expansion");
+    await nextTick();
+
+    expect(player.findComponent(PlayerBarMobileVolumeSheet).props("open")).toBe(
+      false,
+    );
+    // the sheet leaves a press there to the slider instead of closing itself
+    expect(
+      player.find(".volume-slider").attributes("data-player-volume-trigger"),
+    ).toBeDefined();
   });
 });
 

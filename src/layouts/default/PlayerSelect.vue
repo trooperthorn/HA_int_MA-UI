@@ -98,6 +98,18 @@
               {{ $t("player_select.show_active_players_first") }}
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem
+              :model-value="showGroupedPlayers"
+              @select.prevent
+              @update:model-value="
+                setBooleanPreference(
+                  PLAYER_SELECT_PREFERENCES.showGroupedPlayers,
+                  $event,
+                )
+              "
+            >
+              {{ $t("player_select.list_grouped_players") }}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
               :model-value="showGroupMemberNames"
               @select.prevent
               @update:model-value="
@@ -120,6 +132,18 @@
               "
             >
               {{ $t("player_select.active_player_volume_only") }}
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              :model-value="offerMoveOrJoin"
+              @select.prevent
+              @update:model-value="
+                setBooleanPreference(
+                  PLAYER_SELECT_PREFERENCES.offerMoveOrJoin,
+                  $event,
+                )
+              "
+            >
+              {{ $t("move_or_join.offer") }}
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem
               :model-value="groupCapableTogether"
@@ -153,9 +177,9 @@
 
       <div
         ref="playerList"
-        class="player-volume-scroller min-h-0 flex-1 overflow-y-auto pb-6"
+        class="player-volume-scroller min-h-0 flex-1 overflow-y-auto pb-3"
       >
-        <!-- outranks the selected player badge on the cards scrolling underneath -->
+        <!-- keeps search controls above the cards scrolling underneath -->
         <div
           v-if="showSearch"
           class="bg-background sticky top-0 z-20 px-3 pt-3 pb-2"
@@ -168,39 +192,59 @@
         </div>
 
         <div class="space-y-2 px-3 pt-3">
+          <WebPlayerPrompt
+            v-if="webPlayerPromptVisible"
+            :enabling="enablingWebPlayer"
+            @enable="enableWebPlayer"
+            @decline="declineWebPlayer"
+          />
           <p
             v-if="filteredPlayers.length === 0"
             class="text-muted-foreground px-3 py-8 text-center text-sm"
           >
             {{ playerSearchQuery ? $t("no_content_filter") : $t("no_content") }}
           </p>
-          <PlayerCard
-            v-for="player in filteredPlayers"
-            :id="player.player_id"
-            :key="player.player_id"
-            :data-player-id="player.player_id"
-            :player="player"
-            :show-volume-control="showVolumeControl(player)"
-            :show-menu-button="true"
-            :show-child-volumes="expandedVolumePlayerIds.has(player.player_id)"
-            :show-member-controls="
-              expandedMemberPlayerIds.has(player.player_id)
-            "
-            :show-group-controls="true"
-            :show-disabled-group-control="true"
-            :show-group-member-names="showGroupMemberNames"
-            group-member-layout="subtitle-list"
-            :stack-media-details="true"
-            :allow-power-control="true"
-            :group-control-expanded="
-              expandedMemberPlayerIds.has(player.player_id)
-            "
-            :group-controls-id="getGroupControlsId(player.player_id)"
-            :show-selected-indicator="true"
-            @click="selectPlayer"
-            @toggle-child-volumes="toggleChildVolumes"
-            @toggle-member-controls="toggleMemberControls"
-          />
+          <template v-for="player in filteredPlayers" :key="player.player_id">
+            <h3
+              v-if="panelHeaders.has(player.player_id)"
+              class="text-muted-foreground px-2 pt-1 text-xs font-medium"
+            >
+              {{ $t(SECTION_TITLE_KEYS[panelHeaders.get(player.player_id)!]) }}
+            </h3>
+            <PlayerCard
+              :id="player.player_id"
+              :data-player-id="player.player_id"
+              :player="player"
+              :show-volume-control="showVolumeControl(player)"
+              :show-menu-button="true"
+              :show-child-volumes="
+                expandedVolumePlayerIds.has(player.player_id)
+              "
+              :show-member-controls="
+                expandedMemberPlayerIds.has(player.player_id)
+              "
+              :show-group-controls="!showsMoveArrow(player)"
+              :show-disabled-group-control="true"
+              :show-group-member-names="showGroupMemberNames"
+              :stack-media-details="true"
+              :allow-power-control="true"
+              :group-control-expanded="
+                expandedMemberPlayerIds.has(player.player_id)
+              "
+              :group-controls-id="getGroupControlsId(player.player_id)"
+              :show-selected-indicator="true"
+              @click="selectPlayer"
+              @toggle-child-volumes="toggleChildVolumes"
+              @toggle-member-controls="toggleMemberControls"
+            >
+              <template v-if="showsMoveArrow(player)" #play-action>
+                <MoveHereButton
+                  :hint="player.player_id === moveHereHintPlayerId"
+                  @click="moveMusicHere(player)"
+                />
+              </template>
+            </PlayerCard>
+          </template>
         </div>
       </div>
     </PopoverContent>
@@ -208,8 +252,10 @@
 </template>
 
 <script setup lang="ts">
+import MoveHereButton from "@/components/MoveHereButton.vue";
 import PanelDragHandle from "@/components/PanelDragHandle.vue";
 import PlayerCard from "@/components/PlayerCard.vue";
+import WebPlayerPrompt from "@/components/WebPlayerPrompt.vue";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -225,9 +271,21 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { SearchInput } from "@/components/ui/search-input";
-import { useOrderedPlayers } from "@/composables/useOrderedPlayers";
+import {
+  OFFER_MOVE_OR_JOIN_PREFERENCE,
+  useMoveMusicHere,
+  useOfferMoveOrJoin,
+} from "@/composables/useMoveOrJoinOffer";
+import {
+  getPlayerSection,
+  type PlayerSection,
+  SHOW_GROUPED_PLAYERS_PREFERENCE,
+  useOrderedPlayers,
+  useShowGroupedPlayers,
+} from "@/composables/useOrderedPlayers";
 import { useUserPreferences } from "@/composables/userPreferences";
 import { hiddenPlayerIds } from "@/helpers/hidden_players";
+import { useWebPlayerPrompt } from "@/composables/useWebPlayerPrompt";
 import { preventOnScreenKeyboardOnOpen } from "@/helpers/dialog_focus";
 import {
   PLAYER_BAR_POPOUT_COLLISION_PADDING,
@@ -235,14 +293,21 @@ import {
   fullscreenPlayerSelectAnchor,
   playerBarEndAnchor,
 } from "@/helpers/player_bar";
+import { getSectionHeaders } from "@/helpers/player_list_sections";
+import { keepPlayerOrder } from "@/helpers/player_order";
 import {
   canEditPlayerGroup,
+  getGroupedWithPlayerId,
+  getPlayerDisplayName,
   isBuiltinPlayer,
   isPlayerActive,
   isSelectablePlayer,
+  resolvePlayer,
 } from "@/helpers/players";
 import { api } from "@/plugins/api";
-import { PlayerType, type Player } from "@/plugins/api/interfaces";
+import { PlayerType, Scope, type Player } from "@/plugins/api/interfaces";
+import { authManager } from "@/plugins/auth";
+import { companionMode } from "@/plugins/companion";
 import { eventbus } from "@/plugins/eventbus";
 import { store } from "@/plugins/store";
 import { webPlayer } from "@/plugins/web_player";
@@ -267,7 +332,13 @@ const PLAYER_SELECT_PREFERENCES = {
   showActivePlayersFirst: "playerSelect.showActivePlayersFirst",
   showGroupMemberNames: "playerSelect.showGroupMemberNames",
   groupCapableTogether: "playerSelect.groupCapableTogether",
+  showGroupedPlayers: SHOW_GROUPED_PLAYERS_PREFERENCE,
+  offerMoveOrJoin: OFFER_MOVE_OR_JOIN_PREFERENCE,
 } as const;
+const SECTION_TITLE_KEYS: Record<PlayerSection, string> = {
+  active: "player_select.active_players",
+  idle: "player_select.idle_players",
+};
 
 const playerSearchQuery = ref("");
 const expandedVolumePlayerIds = reactive(new Set<string>());
@@ -299,27 +370,60 @@ const showHiddenPlayers = ref(false);
 const excludedPlayerIds = computed(() =>
   showHiddenPlayers.value ? [] : hiddenPlayerIds.value,
 );
+const showGroupedPlayers = useShowGroupedPlayers();
+const offerMoveOrJoin = useOfferMoveOrJoin();
 let menuTrigger: HTMLElement | null = null;
 let lastInteractionWasKeyboard = false;
 let restoreFocusOnClose = false;
 let autoSelectedPlayerId: string | undefined;
 
 // PlayerSelect is the only surface that lists needs_setup players (a click here
-// launches the setup flow, see selectPlayer) and capture-only audio inputs
-// (informational rows, so the device stays discoverable).
-const orderedPlayers = useOrderedPlayers({
-  allowNeedsSetup: true,
+// launches the setup flow, see selectPlayer), to a role that may set them up.
+// It also lists capture-only audio inputs (informational rows, so the device
+// stays discoverable).
+const playerOrderOptions = {
+  allowNeedsSetup: () => authManager.hasScope(Scope.CONFIG_PLAYERS_WRITE),
   allowSources: true,
   selectedPlayerFirst: showSelectedPlayerFirst,
   activePlayersFirst: showActivePlayersFirst,
   includePausedAsActive: true,
   groupCapableTogether,
   excludeIds: excludedPlayerIds,
-});
+};
+const orderedPlayers = useOrderedPlayers(playerOrderOptions);
+// the order is taken when the panel opens, so cards stay under the finger
+// while players start, stop or get selected
+const panelOrder = ref<string[]>([]);
+const panelPlayers = computed(() =>
+  keepPlayerOrder(orderedPlayers.value, panelOrder.value),
+);
+// taken along with the order, so a player keeps its section as well
+const panelSections = ref(new Map<string, PlayerSection | undefined>());
+const panelHeaders = computed(() =>
+  getSectionHeaders(filteredPlayers.value, (playerId) =>
+    panelSections.value.get(playerId),
+  ),
+);
+
+const {
+  hintPlayerId: moveHereHintPlayerId,
+  canMoveHere,
+  moveHere,
+  showHint: showMoveHereHint,
+  hideHint: hideMoveHereHint,
+} = useMoveMusicHere();
 
 const showSearch = computed(
   () => orderedPlayers.value.length > SEARCH_PLAYER_THRESHOLD,
 );
+
+const {
+  visible: webPlayerPromptVisible,
+  enabling: enablingWebPlayer,
+  enable: enableWebPlayer,
+  decline: declineWebPlayer,
+  cancelSelect: cancelWebPlayerSelect,
+} = useWebPlayerPrompt(activatePlayer);
 
 // the fullscreen player covers the player bar, so the panel pops out of the
 // player select button in there and stays on top of it
@@ -332,11 +436,11 @@ const popoutAnchor = computed(() =>
 );
 
 const filteredPlayers = computed(() => {
-  if (!showSearch.value) return orderedPlayers.value;
+  if (!showSearch.value) return panelPlayers.value;
   const query = playerSearchQuery.value.trim().toLocaleLowerCase();
-  if (!query) return orderedPlayers.value;
-  return orderedPlayers.value.filter((player) =>
-    player.name.toLocaleLowerCase().includes(query),
+  if (!query) return panelPlayers.value;
+  return panelPlayers.value.filter((player) =>
+    getPlayerDisplayName(player).toLocaleLowerCase().includes(query),
   );
 });
 
@@ -350,15 +454,10 @@ watch(
         activeElement instanceof HTMLElement && activeElement !== document.body
           ? activeElement
           : null;
-      if (store.expandActivePlayerGroup) {
-        store.expandActivePlayerGroup = false;
-        const active = store.activePlayer;
-        if (active && canEditPlayerGroup(active)) {
-          expandedVolumePlayerIds.delete(active.player_id);
-          expandedMemberPlayerIds.add(active.player_id);
-        }
-      }
+      takePanelOrder();
+      expandActivePlayerGroupControls();
       void scrollSelectedPlayerIntoView();
+      showMoveHereHint(panelPlayers.value);
       return;
     }
     resetPanelState();
@@ -374,6 +473,11 @@ watch(
       menuTrigger = null;
     });
   },
+);
+
+watch(
+  [showSelectedPlayerFirst, showActivePlayersFirst, showGroupedPlayers],
+  takePanelOrder,
 );
 
 watch(showSelectedPlayerFirst, (showFirst) => {
@@ -413,7 +517,10 @@ onMounted(() => {
   document.addEventListener("keydown", markKeyboardInteraction, true);
   document.addEventListener("pointerdown", markPointerInteraction, true);
   checkDefaultPlayer();
-  if (store.showPlayersMenu) void scrollSelectedPlayerIntoView();
+  if (store.showPlayersMenu) {
+    takePanelOrder();
+    void scrollSelectedPlayerIntoView();
+  }
 });
 
 onBeforeUnmount(() => {
@@ -471,7 +578,7 @@ function selectPlayer(player: Player) {
       kind: "player",
       playerId: player.player_id,
       onFlowEnded: (finished) => {
-        if (finished && isSelectablePlayer(api.players[player.player_id])) {
+        if (finished && player.type !== PlayerType.SOURCE) {
           activatePlayer(player.player_id);
         }
       },
@@ -479,10 +586,25 @@ function selectPlayer(player: Player) {
     store.showPlayersMenu = false;
     return;
   }
-  // Non-audio clients remain visible for discovery and grouping, but cannot
-  // own an audio queue.
-  if (!isSelectablePlayer(player)) return;
+  // an audio input can't be a playback target; its row is informational
+  if (player.type === PlayerType.SOURCE) return;
+  // a pick made while this device's own player starts up wins over it
+  cancelWebPlayerSelect();
   activatePlayer(player.player_id);
+  store.showPlayersMenu = false;
+}
+
+// the arrow takes the place of the group button as well: on an idle row that
+// would start a new group around that row rather than join the music. A row
+// with its member controls open keeps them.
+function showsMoveArrow(player: Player) {
+  return !expandedMemberPlayerIds.has(player.player_id) && canMoveHere(player);
+}
+
+function moveMusicHere(player: Player) {
+  // a pick made while this device's own player starts up wins over it
+  cancelWebPlayerSelect();
+  moveHere(player);
   store.showPlayersMenu = false;
 }
 
@@ -518,11 +640,23 @@ function toggleExpandedPlayer(playerIds: Set<string>, playerId: string) {
   }
 }
 
+/**
+ * Open the group controls of the active player when the panel is opened from
+ * the fullscreen player, where changing the group is the only reason to open it.
+ */
+function expandActivePlayerGroupControls() {
+  const player = store.activePlayer;
+  if (!popoutFromFullscreen.value || !player || !canEditPlayerGroup(player))
+    return;
+  expandedMemberPlayerIds.add(player.player_id);
+}
+
 function getGroupControlsId(playerId: string) {
   return `player-select-group-${encodeURIComponent(playerId)}`;
 }
 
 function resetPanelState() {
+  hideMoveHereHint();
   playerSearchQuery.value = "";
   expandedVolumePlayerIds.clear();
   expandedMemberPlayerIds.clear();
@@ -530,6 +664,8 @@ function resetPanelState() {
 }
 
 function checkDefaultPlayer() {
+  // dashboard viewers never pick players themselves; the hosting view pins one.
+  if (authManager.isDashboardViewer()) return;
   if (store.activePlayer) return;
   const defaultPlayerId = selectDefaultPlayer();
   if (!defaultPlayerId) return;
@@ -547,6 +683,8 @@ function checkDefaultPlayer() {
  * device, which only registers a moment after the app has started.
  */
 function preferBuiltinPlayer() {
+  // a display must never end up showing its own built-in player
+  if (authManager.isDashboardViewer()) return;
   if (store.activePlayerId !== autoSelectedPlayerId) return;
   if (getPreference<string>("activePlayerId").value) return;
   const builtinPlayerId = selectBuiltinPlayer();
@@ -556,6 +694,8 @@ function preferBuiltinPlayer() {
 }
 
 function rememberPlayer(playerId: string) {
+  // dashboard viewer preferences are shared by every dashboard session
+  if (authManager.isDashboardViewer()) return;
   const player = api.players[playerId];
   if (!player) return;
   const rememberedPlayer = isBuiltinPlayer(player)
@@ -571,15 +711,21 @@ function selectDefaultPlayer() {
   // both a remembered built-in player and a remembered player that is not known
   // (yet) register a moment after startup, so leave the selection empty until
   // they show up instead of settling for another player
-  if (lastPlayerId === BUILTIN_PLAYER_PREFERENCE) return selectBuiltinPlayer();
-  if (lastPlayerId) {
-    if (!(lastPlayerId in api.players)) return;
-    if (isSelectablePlayerId(lastPlayerId)) return lastPlayerId;
+  if (lastPlayerId === BUILTIN_PLAYER_PREFERENCE) {
+    // a device without a built-in player has nothing to wait for
+    if (hasBuiltinPlayer()) return selectBuiltinPlayer();
+  } else if (lastPlayerId) {
+    const lastPlayer = resolvePlayer(lastPlayerId);
+    if (!lastPlayer) return;
+    if (isSelectablePlayer(lastPlayer)) return lastPlayer.player_id;
   }
   const builtinPlayerId = selectBuiltinPlayer();
   if (builtinPlayerId) return builtinPlayerId;
-  const selectablePlayers = orderedPlayers.value.filter((player) =>
-    isSelectablePlayerId(player.player_id),
+  // playing on a grouped player can take it out of its group, so only the
+  // user picks one
+  const selectablePlayers = orderedPlayers.value.filter(
+    (player) =>
+      isSelectablePlayerId(player.player_id) && !getGroupedWithPlayerId(player),
   );
   return (selectablePlayers.find(isPlayerActive) ?? selectablePlayers[0])
     ?.player_id;
@@ -594,8 +740,25 @@ function selectBuiltinPlayer() {
   }
 }
 
+/**
+ * Whether this device brings a player of its own.
+ */
+function hasBuiltinPlayer() {
+  return companionMode.value || webPlayer.enabled === true;
+}
+
 function isSelectablePlayerId(playerId: string | null | undefined) {
   return !!playerId && isSelectablePlayer(api.players[playerId]);
+}
+
+function takePanelOrder() {
+  panelOrder.value = orderedPlayers.value.map((player) => player.player_id);
+  panelSections.value = new Map(
+    orderedPlayers.value.map((player) => [
+      player.player_id,
+      getPlayerSection(player, playerOrderOptions),
+    ]),
+  );
 }
 
 async function scrollSelectedPlayerIntoView() {

@@ -34,7 +34,7 @@
         :size="18"
         fill="currentColor"
         :stroke-width="0"
-        class="ed-hero__play-icon"
+        class="ed-hero__play-icon play-icon-centered"
       />
     </span>
   </button>
@@ -140,7 +140,8 @@ const onHold = (e: TouchEvent) => {
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(0, 0, 0, 0.05) 0%,
+    rgba(0, 0, 0, 0.4) 0%,
+    rgba(0, 0, 0, 0.2) 25%,
     rgba(0, 0, 0, 0.4) 60%,
     rgba(0, 0, 0, 0.75) 100%
   );
@@ -216,7 +217,6 @@ const onHold = (e: TouchEvent) => {
   z-index: 2;
 }
 .ed-hero__play-icon {
-  margin-left: 2px;
   fill: currentColor;
   stroke: none;
 }

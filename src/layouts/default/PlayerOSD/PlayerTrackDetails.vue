@@ -24,6 +24,7 @@
             cover
             :src="nowPlayingArt"
             :alt="$t('tooltip.artwork')"
+            @error="markArtworkFailed"
           />
         </div>
         <!-- fallback: display player icon -->
@@ -35,7 +36,7 @@
           <PlayerIcon
             :icon="store.activePlayer?.icon"
             :grouped="
-              store.activePlayer?.type == PlayerType.PLAYER &&
+              isSpeakerPlayer(store.activePlayer) &&
               !!store.activePlayer?.group_members.length
             "
             :size="props.compact ? 22 : 32"
@@ -63,7 +64,7 @@
           v-else-if="store.activePlayer.powered == false"
           class="ma-line-clamp-1"
         >
-          {{ store.activePlayer.name }}
+          {{ getPlayerDisplayName(store.activePlayer) }}
         </div>
         <!-- track title -->
         <div
@@ -73,25 +74,15 @@
           @click.stop="onTitleClick"
         >
           <MarqueeText :sync="marqueeSync">
-            {{ store.activePlayer.current_media.title }}
+            {{
+              currentChapter?.chapter.name ??
+              store.activePlayer.current_media.title
+            }}
           </MarqueeText>
-        </div>
-        <!-- queue ended message: the queue is still there, it just finished -->
-        <div v-else-if="queueEnded" class="ma-line-clamp-1">
-          {{ $t("queue_ended") }}
-        </div>
-        <!-- queue empty message -->
-        <div
-          v-else-if="
-            store.activePlayerQueue && store.activePlayerQueue.items == 0
-          "
-          class="ma-line-clamp-1"
-        >
-          {{ $t("queue_empty") }}
         </div>
         <!-- fallback: player name, so the title never renders blank -->
         <div v-else class="ma-line-clamp-1">
-          {{ store.activePlayer.name }}
+          {{ getPlayerDisplayName(store.activePlayer) }}
         </div>
       </div>
     </template>
@@ -128,17 +119,10 @@
         </div>
       </div>
     </template>
-    <!-- subtitle: off state or artist(s) + album, led by the active source -->
+    <!-- subtitle: off state or artist(s) + album -->
     <template #subtitle>
       <div class="player-track-subtitle" :style="{ color: primaryColor }">
         <div class="player-track-subtitle-line">
-          <!-- the external source; the compact bar only has room for its icon -->
-          <NowPlayingSourceBadge
-            v-if="props.compact"
-            icon-only
-            plain
-            class="player-track-source"
-          />
           <!-- player powered off -->
           <div
             v-if="store.activePlayer?.powered == false"
@@ -155,7 +139,7 @@
           >
             <div class="ma-line-clamp-1">
               <MarqueeText :sync="marqueeSync">
-                {{ currentChapter.chapter.name }}
+                {{ chapterSubtitle }}
               </MarqueeText>
             </div>
           </button>
@@ -192,6 +176,9 @@
               </MarqueeText>
             </div>
           </div>
+          <div v-else-if="idleSubtitleKey" class="ma-line-clamp-1">
+            {{ $t(idleSubtitleKey) }}
+          </div>
         </div>
         <!-- the full bar has the height for the source to take a line of its
              own under the track metadata; plain, so it aligns with the text
@@ -213,9 +200,13 @@ import PlayerIcon from "@/components/PlayerIcon.vue";
 import QualityDetailsBtn from "@/components/QualityDetailsBtn.vue";
 import { MarqueeTextSync } from "@/helpers/marquee_text_sync";
 import { openCurrentTrackDetails } from "@/helpers/now_playing";
+import { getPlayerDisplayName, isSpeakerPlayer } from "@/helpers/players";
 import { isQueueEnded } from "@/helpers/queue_position";
 import { resolveActiveElapsedTime } from "@/helpers/activeElapsedTime";
-import { resolveCurrentChapter } from "@/helpers/chapters";
+import {
+  isChapteredMediaType,
+  resolveCurrentChapter,
+} from "@/helpers/chapters";
 import { nowPlayingImageUrl } from "@/helpers/now_playing_image";
 import { ImageColorPalette } from "@/helpers/utils";
 import api from "@/plugins/api";
@@ -223,12 +214,10 @@ import {
   isQueueInfiniteStream,
   queueSourceCrossfadeProvider,
 } from "@/plugins/api/helpers";
-import { MediaType, PlaybackState, PlayerType } from "@/plugins/api/interfaces";
+import { MediaType, PlaybackState } from "@/plugins/api/interfaces";
 import { getBreakpointValue } from "@/plugins/breakpoint";
-import { $t } from "@/plugins/i18n";
 import { store } from "@/plugins/store";
 import { computed, onUnmounted, ref, watch } from "vue";
-import { useUserPreferences } from "@/composables/userPreferences";
 import { useActiveAudioPath } from "@/composables/useActiveAudioPath";
 import { useNowPlayingSource } from "@/composables/nowPlayingSource";
 import { MicVocal } from "@lucide/vue";
@@ -237,8 +226,6 @@ import NowPlayingSourceBadge from "./NowPlayingSourceBadge.vue";
 import PlayerFullscreen from "./PlayerFullscreen.vue";
 
 const marqueeSync = new MarqueeTextSync();
-const { getPreference } = useUserPreferences();
-const showChapterProgress = getPreference("audiobook_chapter_progress", true);
 
 const nowTick = ref(0);
 let chapterTimer: ReturnType<typeof setInterval> | null = null;
@@ -247,8 +234,7 @@ const currentChapter = computed(() => {
   const media = store.activePlayer?.current_media;
   const queueItem = store.curQueueItem;
   if (
-    !showChapterProgress.value ||
-    media?.media_type !== MediaType.AUDIOBOOK ||
+    !isChapteredMediaType(media?.media_type) ||
     (media.queue_item_id !== null &&
       media.queue_item_id !== queueItem?.queue_item_id)
   ) {
@@ -261,9 +247,14 @@ const currentChapter = computed(() => {
   );
 });
 
+// under the chapter: author (or podcast) and the book or episode
+const chapterSubtitle = computed(() => {
+  const media = store.activePlayer?.current_media;
+  return [media?.artist, media?.title].filter(Boolean).join(" • ");
+});
+
 const chapterTimerNeeded = computed(
   () =>
-    showChapterProgress.value &&
     store.activePlayer?.playback_state === PlaybackState.PLAYING &&
     !!currentChapter.value,
 );
@@ -284,6 +275,19 @@ watch(chapterTimerNeeded, updateChapterTimer, { immediate: true });
 onUnmounted(() => updateChapterTimer(false));
 
 const queueEnded = computed(() => isQueueEnded(store.activePlayerQueue));
+
+// why there is no track to show; the title is then the player's name
+const idleSubtitleKey = computed(() => {
+  const player = store.activePlayer;
+  if (!player || player.powered == false || player.current_media?.title) {
+    return undefined;
+  }
+  if (queueEnded.value) return "queue_ended";
+  if (store.activePlayerQueue && store.activePlayerQueue.items == 0) {
+    return "nothing_playing";
+  }
+  return undefined;
+});
 
 const { albumSubtitle } = useNowPlayingSource();
 const { hasActiveAudioPath } = useActiveAudioPath();
@@ -338,10 +342,16 @@ function onTitleClick() {
   }
   openPlayer();
 }
-// the queue item's own artwork first; the player's url for anything else
-const nowPlayingArt = computed(() =>
-  nowPlayingImageUrl(store.activePlayer, store.curQueueItem, 512),
-);
+// the queue item's own artwork first; the player's url for anything else;
+// none once that url fails to load
+const failedArtworkUrl = ref<string>();
+const nowPlayingArt = computed(() => {
+  const url = nowPlayingImageUrl(store.activePlayer, store.curQueueItem, 512);
+  return url && url !== failedArtworkUrl.value ? url : undefined;
+});
+function markArtworkFailed() {
+  failedArtworkUrl.value = nowPlayingArt.value;
+}
 
 // --- lyrics shortcut: opens the fullscreen player straight to its lyrics
 // panel; availability there is what decides whether lyrics actually show
@@ -394,24 +404,15 @@ function toggleCrossfade() {
   min-width: 0;
 }
 
-/* the icon badge leads the line and keeps its width; the track metadata
-   beside it is what gives way as the bar narrows */
 .player-track-subtitle-line {
   display: flex;
   align-items: center;
-  gap: 6px;
   min-width: 0;
 }
 
 .player-track-source {
   flex-shrink: 0;
   max-width: 100%;
-}
-
-/* on the line itself (compact bar) an icon-less source shows its name, which
-   must leave the metadata beside it half the width */
-.player-track-subtitle-line .player-track-source {
-  max-width: 50%;
 }
 
 .player-track-subtitle-text {

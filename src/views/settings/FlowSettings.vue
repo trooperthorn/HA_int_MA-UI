@@ -309,6 +309,7 @@ import {
 import {
   FLOW_PREFERENCE_KEY,
   normalizeFlowConfig,
+  resolveFlowConfig,
   type FlowConfig,
   type FlowGroup,
   type VolumeDisplay,
@@ -348,7 +349,10 @@ interface Draft {
 }
 
 const stored = getPreference<unknown>(FLOW_PREFERENCE_KEY, undefined);
-const storedConfig = computed(() => normalizeFlowConfig(stored.value));
+// under the ids the players go by now, which are the ones the selects offer
+const storedConfig = computed(() =>
+  resolveFlowConfig(normalizeFlowConfig(stored.value)),
+);
 
 function toDraft(config: FlowConfig): Draft {
   return {
@@ -402,10 +406,14 @@ function fromDraft(draft: Draft): FlowConfig {
 const draft = ref<Draft>(toDraft(storedConfig.value));
 const saving = ref(false);
 
-// another device saving the routing replaces an untouched form
-watch(storedConfig, (config) => {
-  if (!dirty.value) draft.value = toDraft(config);
-});
+// another device saving the routing, or a merge of two players, replaces an
+// untouched form. Compared as text: every player update makes a new object.
+watch(
+  () => JSON.stringify(storedConfig.value),
+  (_config, previous) => {
+    if (JSON.stringify(fromDraft(draft.value)) === previous) discard();
+  },
+);
 
 const dirty = computed(
   () =>

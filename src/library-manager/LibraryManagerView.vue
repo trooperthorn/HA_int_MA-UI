@@ -380,6 +380,7 @@ import {
   type Track,
 } from "@/plugins/api/interfaces";
 import { store } from "@/plugins/store";
+import { useAlbumArtists } from "./albumArtists";
 import {
   columnsForMediaType,
   localSortToGridSort,
@@ -404,7 +405,9 @@ import {
   type NodeFilter,
 } from "./composables/useLibraryFilter";
 import { PANE_DEFAULTS, usePaneLayout } from "./composables/usePaneLayout";
+import { toggleFavorite } from "./favorites";
 import { ensurePlayer } from "./playerGate";
+import { playRequest } from "./playRequest";
 import { pinRowsToSource } from "./sourcePin";
 import BrowserStrip from "./panes/BrowserStrip.vue";
 import QueuePane from "./panes/QueuePane.vue";
@@ -605,12 +608,22 @@ const canFilterByRow = computed(
 );
 
 async function filterByGenreName(name: string) {
-  const matches = await api.getLibraryGenres({ search: name, limit: 20 });
-  const genre = matches.find(
-    (candidate) => candidate.name.toLowerCase() === name.toLowerCase(),
-  );
+  const matches = await api.getLibraryGenres({
+    search: name,
+    limit: 20,
+    // every genre a track has, not only the server's default ones
+    media_type: MediaType.TRACK,
+    summary: false,
+  });
+  // a file's tag may be an alias of the library's genre
+  const wanted = name.toLowerCase();
+  const genre =
+    matches.find((candidate) => candidate.name.toLowerCase() === wanted) ??
+    matches.find((candidate) =>
+      candidate.genre_aliases?.some((alias) => alias.toLowerCase() === wanted),
+    );
   if (!genre) {
-    console.warn("[LibraryManager] no library genre named %s", name);
+    toast.info(t("library_manager.genre_not_found", [name]));
     return;
   }
   setGenres([{ id: Number(genre.item_id), name: genre.name }]);
@@ -708,12 +721,21 @@ const filter = computed<LibraryFilter>(() => ({
 
 // the sync tasks' logs feed the Sync issues listing
 const { tasks } = useBackgroundTasks();
-const source = useItemSource(filter, { tasks });
+const source = useItemSource(filter, { tasks, fullRows: true });
 
 // the grid shows the sort the user picked, local or server-side; the request
 // carries only the server-side one
 const gridSortBy = computed(() =>
   localSortToGridSort(toolbar.sortBy) ? toolbar.sortBy : filter.value.sortBy,
+);
+
+useAlbumArtists(
+  computed(
+    () =>
+      visibleColumns.value.some((column) => column.id === "album_artist") ||
+      localSortToGridSort(toolbar.sortBy)?.columnId === "album_artist",
+  ),
+  source.rows,
 );
 
 // browse folders and narrowed lists arrive whole; the library pages itself
@@ -809,7 +831,7 @@ async function replaceUpNext() {
   }
   try {
     await clearUpNext();
-    await api.playMedia(items, QueueOption.ADD);
+    await api.playMedia(playRequest(items), QueueOption.ADD);
   } catch (error) {
     // clearUpNext now waits for its deletes, so a queue the server refused
     // ends up here instead of being lost
@@ -895,7 +917,7 @@ useKeymap({
       const items = selection.value;
       if (items.length) {
         void ensurePlayer().then((ready) => {
-          if (ready) void api.playMedia(items, QueueOption.NEXT);
+          if (ready) void api.playMedia(playRequest(items), QueueOption.NEXT);
         });
       }
     },
@@ -903,14 +925,14 @@ useKeymap({
       const items = selection.value;
       if (items.length) {
         void ensurePlayer().then((ready) => {
-          if (ready) void api.playMedia(items, QueueOption.ADD);
+          if (ready) void api.playMedia(playRequest(items), QueueOption.ADD);
         });
       }
     },
     locateNowPlaying: () => void locateNowPlaying(),
     toggleFavorite: () => {
       for (const item of selection.value) {
-        if ("favorite" in item) api.toggleFavorite(item);
+        if ("favorite" in item) toggleFavorite(item);
       }
     },
     toggleSelectedPane: () => void setShowSelected(!showSelected.value),

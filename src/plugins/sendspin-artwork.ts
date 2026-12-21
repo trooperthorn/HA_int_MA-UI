@@ -1,9 +1,9 @@
 /** Artwork binary framing used by Sendspin displays.
  *
- * The installed aiosendspin 9.1.1 server sends one timestamped image per
- * binary message. The current protocol sends an announce followed by parts.
- * The framing mode must be chosen from the server capability; the two formats
- * share message types 8-11 and cannot be reliably inferred from image bytes.
+ * aiosendspin 14 sends an announce followed by parts, the `announce-parts`
+ * mode. It marks the older wire, one timestamped image per binary message,
+ * deprecated; that is the `legacy` mode, which nothing constructs. The two
+ * share message types 8-11 and cannot be reliably told apart by image bytes.
  */
 export type ArtworkWireMode = "legacy" | "announce-parts";
 

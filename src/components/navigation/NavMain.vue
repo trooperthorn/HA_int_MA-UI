@@ -17,6 +17,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useListDragReorder } from "@/composables/useListDragReorder";
+import { isTourStop } from "@/helpers/tour";
 import { Eye, EyeOff, GripVertical } from "@lucide/vue";
 import NavSectionHeader from "./NavSectionHeader.vue";
 import {
@@ -30,7 +31,6 @@ interface NavItem {
   title: string;
   url: string;
   icon?: Component;
-  disabled?: boolean;
   hidden?: boolean;
   openInNewTab?: boolean;
   action?: () => void;
@@ -56,6 +56,10 @@ const isActive = (url: string) =>
   !!url && (route.path === url || route.path.startsWith(url + "/"));
 
 const itemActive = (item: NavItem) => !item.action && isActive(item.url);
+
+// the tour finds the items it stops at by their id; the rest carry no marker
+const tourMarker = (item: NavItem) =>
+  item.id && isTourStop(item.id) ? item.id : undefined;
 
 const handleClick = (item: NavItem, event: Event) => {
   if (item.action) {
@@ -199,24 +203,17 @@ const draggedItem = computed(() =>
         >
           <SidebarMenuButton
             :as="
-              item.disabled || item.openInNewTab || item.action
-                ? 'button'
-                : RouterLinkComponent
+              item.openInNewTab || item.action ? 'button' : RouterLinkComponent
             "
-            v-bind="
-              item.disabled || item.openInNewTab || item.action
-                ? {}
-                : { to: item.url }
-            "
+            v-bind="item.openInNewTab || item.action ? {} : { to: item.url }"
             :is-active="itemActive(item)"
             :tooltip="item.title"
-            :disabled="item.disabled"
-            :class="[
+            :data-tour="tourMarker(item)"
+            :class="
               itemActive(item)
                 ? 'no-underline font-bold text-sm'
-                : 'no-underline font-medium text-sm',
-              item.disabled ? 'opacity-50 cursor-not-allowed' : '',
-            ]"
+                : 'no-underline font-medium text-sm'
+            "
             @click="(e: Event) => handleClick(item, e)"
           >
             <component

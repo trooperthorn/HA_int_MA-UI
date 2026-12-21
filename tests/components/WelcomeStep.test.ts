@@ -1,3 +1,4 @@
+import { STEP_LEAD_ID } from "@/helpers/onboarding";
 import { UserRole, type Scope, type User } from "@/plugins/api/interfaces";
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +26,7 @@ const {
   authMock: { hasScope: vi.fn<(scope: Scope) => boolean>() },
   // replaced with a real ref by the userPreferences mock factory below
   preferenceState: {
-    persona: { value: undefined } as { value?: string },
+    expertMode: { value: undefined } as { value?: boolean },
     ready: false,
   },
   setUserPreferencesMock: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock("@/composables/userPreferences", async () => {
   // every test loads a fresh step, which runs this factory again: hand out the
   // same ref each time, so the answer a test gives survives the reload
   if (!preferenceState.ready) {
-    preferenceState.persona = ref<string | undefined>(undefined);
+    preferenceState.expertMode = ref<boolean | undefined>(undefined);
     preferenceState.ready = true;
   }
   return {
@@ -65,10 +66,15 @@ vi.mock("@/composables/userPreferences", async () => {
     setUserPreferences: setUserPreferencesMock,
     useUserPreferences: () => ({
       getPreference: (key: string) =>
-        key === "onboarding.persona" ? preferenceState.persona : ref(undefined),
+        key === "expert_mode" ? preferenceState.expertMode : ref(undefined),
     }),
   };
 });
+
+// Every test mounts the step on a fresh module registry, so the transform of
+// its module graph is paid at module scope, where no test or hook clock runs,
+// instead of by whichever test happens to mount first.
+await import("@/components/onboarding/steps/WelcomeStep.vue");
 
 /** A fresh step per test: the onboarding state lives for a whole session. */
 async function mountStep() {
@@ -88,8 +94,11 @@ async function mountStep() {
   return wrapper;
 }
 
-function card(wrapper: Awaited<ReturnType<typeof mountStep>>, persona: string) {
-  return wrapper.find(`[data-testid=onboarding-persona-${persona}]`);
+function card(
+  wrapper: Awaited<ReturnType<typeof mountStep>>,
+  experience: string,
+) {
+  return wrapper.find(`[data-testid=onboarding-experience-${experience}]`);
 }
 
 describe("WelcomeStep", () => {
@@ -103,43 +112,21 @@ describe("WelcomeStep", () => {
       display_name: "Sam",
       role: UserRole.USER,
     });
-    preferenceState.persona.value = undefined;
+    preferenceState.expertMode.value = undefined;
     setUserPreferencesMock.mockReset();
     // the real one says whether the server took the answer
     setUserPreferencesMock.mockResolvedValue(true);
     toastMock.error.mockReset();
   });
 
-  it("greets the member by the name they go by", async () => {
+  it("offers both experiences, and says what they change", async () => {
     const wrapper = await mountStep();
 
-    expect(wrapper.find("[data-testid=onboarding-greeting]").text()).toBe(
-      "onboarding.steps.welcome.description:Sam",
+    expect(card(wrapper, "expert").text()).toContain(
+      "onboarding.steps.welcome.expert.label",
     );
-
-    wrapper.unmount();
-  });
-
-  it("falls back on the username of a member without a display name", async () => {
-    storeMock.currentUser = user({ username: "sam", display_name: null });
-
-    const wrapper = await mountStep();
-
-    expect(wrapper.find("[data-testid=onboarding-greeting]").text()).toBe(
-      "onboarding.steps.welcome.description:sam",
-    );
-
-    wrapper.unmount();
-  });
-
-  it("offers both ways to listen, and says what they change", async () => {
-    const wrapper = await mountStep();
-
-    expect(card(wrapper, "enthusiast").text()).toContain(
-      "onboarding.steps.welcome.enthusiast.label",
-    );
-    expect(card(wrapper, "regular").text()).toContain(
-      "onboarding.steps.welcome.regular.label",
+    expect(card(wrapper, "standard").text()).toContain(
+      "onboarding.steps.welcome.standard.label",
     );
     // the answer is a handful of defaults, not a door closing
     expect(wrapper.text()).toContain("onboarding.steps.welcome.defaults_hint");
@@ -150,15 +137,11 @@ describe("WelcomeStep", () => {
   it("persists the answer and moves the wizard on", async () => {
     const wrapper = await mountStep();
 
-    await card(wrapper, "enthusiast").trigger("click");
+    await card(wrapper, "expert").trigger("click");
     await flushPromises();
 
     expect(setUserPreferencesMock).toHaveBeenCalledWith(
-      {
-        "onboarding.persona": "enthusiast",
-        show_waveform: true,
-        visualizer_enabled: true,
-      },
+      { expert_mode: true },
       // the step's own message is the only one the member should get
       { suppressGlobalError: true },
     );
@@ -171,16 +154,16 @@ describe("WelcomeStep", () => {
     setUserPreferencesMock.mockResolvedValue(false);
 
     const wrapper = await mountStep();
-    await card(wrapper, "enthusiast").trigger("click");
+    await card(wrapper, "expert").trigger("click");
     await flushPromises();
 
-    // walking on would leave them with a player the account never agreed to
+    // walking on would leave them with an experience the account never agreed to
     expect(toastMock.error).toHaveBeenCalledWith(
       "onboarding.steps.welcome.save_failed",
     );
     expect(wrapper.emitted("advance")).toBeUndefined();
     // and the cards are theirs to try again with
-    expect(card(wrapper, "enthusiast").attributes("disabled")).toBeUndefined();
+    expect(card(wrapper, "expert").attributes("disabled")).toBeUndefined();
 
     wrapper.unmount();
   });
@@ -189,24 +172,21 @@ describe("WelcomeStep", () => {
     const wrapper = await mountStep();
 
     const group = wrapper.find("[role=group]");
-    expect(group.attributes("aria-labelledby")).toBe(
-      wrapper.find("[data-testid=onboarding-greeting]").attributes("id"),
-    );
+    // the wizard's lead under the step's title asks it
+    expect(group.attributes("aria-labelledby")).toBe(STEP_LEAD_ID);
 
     wrapper.unmount();
   });
 
   it("shows the answer the member already gave", async () => {
-    preferenceState.persona.value = "regular";
+    preferenceState.expertMode.value = false;
 
     const wrapper = await mountStep();
 
     // coming back to the welcome shows what it was answered with, and lets
     // them answer it again
-    expect(card(wrapper, "regular").attributes("aria-pressed")).toBe("true");
-    expect(card(wrapper, "enthusiast").attributes("aria-pressed")).toBe(
-      "false",
-    );
+    expect(card(wrapper, "standard").attributes("aria-pressed")).toBe("true");
+    expect(card(wrapper, "expert").attributes("aria-pressed")).toBe("false");
 
     wrapper.unmount();
   });
@@ -221,10 +201,10 @@ describe("WelcomeStep", () => {
     );
 
     const wrapper = await mountStep();
-    await card(wrapper, "regular").trigger("click");
+    await card(wrapper, "standard").trigger("click");
 
-    // Next while the answer is still on its way waits for it here, instead of
-    // walking the member on and telling them about it from the next step
+    // leaving while the answer is still on its way waits for it here, instead
+    // of walking the member on and telling them about it from the next step
     const leaving = wrapper.vm.beforeLeave();
     landAnswer(true);
 
@@ -244,7 +224,7 @@ describe("WelcomeStep", () => {
     );
 
     const wrapper = await mountStep();
-    await card(wrapper, "regular").trigger("click");
+    await card(wrapper, "standard").trigger("click");
 
     const leaving = wrapper.vm.beforeLeave();
     landAnswer(false);
@@ -257,11 +237,57 @@ describe("WelcomeStep", () => {
     wrapper.unmount();
   });
 
-  it("holds the wizard up over nothing", async () => {
+  it("shows nothing as chosen before the member picks", async () => {
     const wrapper = await mountStep();
 
-    // the question is theirs to walk past
+    // the recommended option is only badged, so the question is the member's
+    // to answer
+    expect(card(wrapper, "standard").attributes("aria-pressed")).toBe("false");
+    expect(card(wrapper, "expert").attributes("aria-pressed")).toBe("false");
+    expect(card(wrapper, "standard").text()).toContain("recommended");
+    expect(card(wrapper, "expert").text()).not.toContain("recommended");
+
+    wrapper.unmount();
+  });
+
+  it("answers nothing when the member leaves without picking", async () => {
+    const wrapper = await mountStep();
+
     await expect(wrapper.vm.beforeLeave()).resolves.toBe(true);
+    expect(setUserPreferencesMock).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  it("lets the member try again when the account did not take the answer", async () => {
+    setUserPreferencesMock.mockResolvedValueOnce(false);
+
+    const wrapper = await mountStep();
+    await card(wrapper, "expert").trigger("click");
+    await flushPromises();
+
+    // the cards show what the account holds, which is still nothing
+    expect(card(wrapper, "expert").attributes("aria-pressed")).toBe("false");
+    expect(wrapper.emitted("advance")).toBeUndefined();
+
+    await card(wrapper, "expert").trigger("click");
+    await flushPromises();
+
+    expect(setUserPreferencesMock).toHaveBeenCalledTimes(2);
+    expect(wrapper.emitted("advance")).toHaveLength(1);
+
+    wrapper.unmount();
+  });
+
+  it("leaves an answer already on the account alone", async () => {
+    preferenceState.expertMode.value = true;
+
+    const wrapper = await mountStep();
+
+    // coming back through the welcome is not answering it again
+    await expect(wrapper.vm.beforeLeave()).resolves.toBe(true);
+    expect(setUserPreferencesMock).not.toHaveBeenCalled();
+    expect(wrapper.emitted("advance")).toBeUndefined();
 
     wrapper.unmount();
   });
@@ -276,7 +302,7 @@ describe("WelcomeStep", () => {
     );
 
     const wrapper = await mountStep();
-    const chosen = card(wrapper, "regular");
+    const chosen = card(wrapper, "standard");
     void chosen.trigger("click");
     await chosen.trigger("click");
 
@@ -288,6 +314,14 @@ describe("WelcomeStep", () => {
 
     expect(setUserPreferencesMock).toHaveBeenCalledOnce();
     expect(wrapper.emitted("advance")).toHaveLength(1);
+
+    wrapper.unmount();
+  });
+
+  it("holds the way on itself, so the wizard shows no Next", async () => {
+    const wrapper = await mountStep();
+
+    expect(wrapper.vm.ownsForwardAction).toBe(true);
 
     wrapper.unmount();
   });
