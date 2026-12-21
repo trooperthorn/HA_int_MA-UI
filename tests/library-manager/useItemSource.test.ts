@@ -119,6 +119,7 @@ describe("useItemSource", () => {
 
   it("requests the first page with the filter's sort and the library total", async () => {
     mockGetLibraryTracks.mockResolvedValue(page(0));
+    mockGetLibraryTracksCount.mockResolvedValue(12418);
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
@@ -238,10 +239,22 @@ describe("useItemSource", () => {
     expect(mockGetLibraryTracks).toHaveBeenCalledTimes(2);
   });
 
-  it("counts again on a reload, and keeps the new count for later listings", async () => {
+  it("counts the library when it opens, not just on a reload", async () => {
+    // the store's count was taken when the app started, before the import
     const { store } = await import("@/plugins/store");
     (store as { libraryTracksCount?: number }).libraryTracksCount = 0;
     mockGetLibraryTracks.mockResolvedValue(page(0));
+    mockGetLibraryTracksCount.mockResolvedValue(460);
+    const source = scope.run(() => useItemSource(filter))!;
+    await flushPromises();
+
+    expect(source.total.value).toBe(460);
+    expect(store.libraryTracksCount).toBe(460);
+  });
+
+  it("counts again on a reload", async () => {
+    mockGetLibraryTracks.mockResolvedValue(page(0));
+    mockGetLibraryTracksCount.mockResolvedValue(0);
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
     expect(source.total.value).toBe(0);
@@ -250,11 +263,6 @@ describe("useItemSource", () => {
     source.reload();
     await flushPromises();
     expect(source.total.value).toBe(460);
-
-    filter.value = { ...filter.value, sortBy: "name_desc" };
-    await flushPromises();
-    expect(source.total.value).toBe(460);
-    expect(mockGetLibraryTracksCount).toHaveBeenCalledTimes(1);
   });
 
   it("stops listening when its scope ends", async () => {
@@ -282,8 +290,7 @@ describe("useItemSource", () => {
         track({ item_id: `t${offset + i}`, name }),
       );
     });
-    const { store } = await import("@/plugins/store");
-    (store as { libraryTracksCount?: number }).libraryTracksCount = 1400;
+    mockGetLibraryTracksCount.mockResolvedValue(1400);
     const source = scope.run(() => useItemSource(filter))!;
     await flushPromises();
 
