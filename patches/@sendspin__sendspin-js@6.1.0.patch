@@ -1,0 +1,748 @@
+diff --git a/dist/audio/decoder.d.ts b/dist/audio/decoder.d.ts
+index 256c1de265c63129bba4d29d9d8f5de46228655f..5a60f141fd4e6e69d5e9dae0710b67cb4c9e8b8e 100644
+--- a/dist/audio/decoder.d.ts
++++ b/dist/audio/decoder.d.ts
+@@ -12,6 +12,7 @@ export declare class SendspinDecoder {
+     private webCodecsDecoderReady;
+     private webCodecsFormat;
+     private useNativeOpus;
++    private useNativeFlac;
+     private nativeDecoderQueue;
+     private opusDecoder;
+     private opusDecoderModule;
+@@ -29,6 +30,9 @@ export declare class SendspinDecoder {
+     private decodePCM;
+     private getFlacDecodingContext;
+     private decodeFLAC;
++    private nativeDecoderWanted;
++    private disableNativeDecoder;
++    private webCodecsConfig;
+     private initWebCodecsDecoder;
+     private createWebCodecsDecoder;
+     private handleAudioData;
+diff --git a/dist/audio/decoder.js b/dist/audio/decoder.js
+index d751d46acbe7de56382dd4d84eca4ca4aeb37e4d..d349b8f42a5ba8be7cfbfb8f63dd893d1d855d78 100644
+--- a/dist/audio/decoder.js
++++ b/dist/audio/decoder.js
+@@ -11,6 +11,8 @@ export class SendspinDecoder {
+         this.webCodecsDecoderReady = null;
+         this.webCodecsFormat = null;
+         this.useNativeOpus = true;
++        // Native FLAC decoder (WebCodecs API, description = codec_header)
++        this.useNativeFlac = true;
+         this.nativeDecoderQueue = [];
+         // Fallback Opus decoder (opus-encdec library)
+         this.opusDecoder = null;
+@@ -37,10 +39,10 @@ export class SendspinDecoder {
+             const serverTimeUs = Number(timestampView.getBigInt64(0, false));
+             // Bytes 9-12 carry send_ahead, which has no bearing on playback.
+             const audioData = data.slice(13);
+-            // For Opus: use native decoder (non-blocking async path)
+-            if (format.codec === "opus" && this.useNativeOpus) {
++            // For Opus and FLAC: use native decoder (non-blocking async path)
++            if (this.nativeDecoderWanted(format)) {
+                 await this.initWebCodecsDecoder(format);
+-                if (this.useNativeOpus && this.webCodecsDecoder) {
++                if (this.nativeDecoderWanted(format) && this.webCodecsDecoder) {
+                     if (this.queueToNativeOpusDecoder(audioData, serverTimeUs, generation)) {
+                         return; // Async path - callback handles output
+                     }
+@@ -158,13 +160,42 @@ export class SendspinDecoder {
+         }
+     }
+     // ========================================
+-    // Opus - Native WebCodecs Decoder
++    // Opus and FLAC - Native WebCodecs Decoder
+     // ========================================
++    /** Whether this format goes through WebCodecs (until it proves unable to). */
++    nativeDecoderWanted(format) {
++        if (format.codec === "opus")
++            return this.useNativeOpus;
++        // FLAC needs the stream header as the decoder description
++        if (format.codec === "flac")
++            return this.useNativeFlac && !!format.codec_header;
++        return false;
++    }
++    disableNativeDecoder(format) {
++        if (format.codec === "flac")
++            this.useNativeFlac = false;
++        else
++            this.useNativeOpus = false;
++    }
++    /** The AudioDecoderConfig for a format; FLAC carries fLaC + STREAMINFO. */
++    webCodecsConfig(format) {
++        const config = {
++            codec: format.codec,
++            sampleRate: format.sample_rate,
++            numberOfChannels: format.channels,
++        };
++        if (format.codec === "flac") {
++            config.description = Uint8Array.from(atob(format.codec_header), (c) => c.charCodeAt(0));
++        }
++        return config;
++    }
+     async initWebCodecsDecoder(format) {
+         const tryConfigureExistingDecoder = () => {
+             if (!this.webCodecsDecoder)
+                 return false;
+             const matchesFormat = !!this.webCodecsFormat &&
++                this.webCodecsFormat.codec === format.codec &&
++                this.webCodecsFormat.codec_header === format.codec_header &&
+                 this.webCodecsFormat.sample_rate === format.sample_rate &&
+                 this.webCodecsFormat.channels === format.channels;
+             if (this.webCodecsDecoder.state === "configured" && matchesFormat) {
+@@ -174,11 +205,7 @@ export class SendspinDecoder {
+                 return false;
+             }
+             try {
+-                this.webCodecsDecoder.configure({
+-                    codec: "opus",
+-                    sampleRate: format.sample_rate,
+-                    numberOfChannels: format.channels,
+-                });
++                this.webCodecsDecoder.configure(this.webCodecsConfig(format));
+                 this.webCodecsFormat = format;
+                 return true;
+             }
+@@ -213,37 +240,39 @@ export class SendspinDecoder {
+     }
+     async createWebCodecsDecoder(format) {
+         if (typeof AudioDecoder === "undefined") {
+-            this.useNativeOpus = false;
++            this.disableNativeDecoder(format);
+             return;
+         }
++        const tag = format.codec === "flac" ? "[NativeFlac]" : "[NativeOpus]";
+         try {
+-            const support = await AudioDecoder.isConfigSupported({
+-                codec: "opus",
+-                sampleRate: format.sample_rate,
+-                numberOfChannels: format.channels,
+-            });
++            const config = this.webCodecsConfig(format);
++            const support = await AudioDecoder.isConfigSupported(config);
+             if (!support.supported) {
+-                console.log("[NativeOpus] WebCodecs Opus not supported, will use fallback");
+-                this.useNativeOpus = false;
++                console.log(`${tag} WebCodecs ${format.codec} not supported, will use fallback`);
++                this.disableNativeDecoder(format);
+                 return;
+             }
+-            this.webCodecsDecoder = new AudioDecoder({
++            const decoder = new AudioDecoder({
+                 output: (audioData) => this.handleAudioData(audioData),
+                 error: (error) => {
+-                    console.error("[NativeOpus] WebCodecs decoder error:", error);
++                    console.error(`${tag} WebCodecs decoder error:`, error);
++                    if (this.webCodecsDecoder !== decoder)
++                        return;
++                    // The browser closed the decoder, so the queued chunks get no
++                    // output; left queued they would shift all later audio.
++                    this.nativeDecoderQueue = [];
++                    if (this.webCodecsFormat?.codec === "flac")
++                        this.disableNativeDecoder(this.webCodecsFormat);
+                 },
+             });
+-            this.webCodecsDecoder.configure({
+-                codec: "opus",
+-                sampleRate: format.sample_rate,
+-                numberOfChannels: format.channels,
+-            });
++            this.webCodecsDecoder = decoder;
++            this.webCodecsDecoder.configure(config);
+             this.webCodecsFormat = format;
+-            console.log(`[NativeOpus] Using WebCodecs AudioDecoder: ${format.sample_rate}Hz, ${format.channels}ch`);
++            console.log(`${tag} Using WebCodecs AudioDecoder: ${format.sample_rate}Hz, ${format.channels}ch`);
+         }
+         catch (error) {
+-            console.warn("[NativeOpus] WebCodecs init failed, will use fallback:", error);
+-            this.useNativeOpus = false;
++            console.warn(`${tag} WebCodecs init failed, will use fallback:`, error);
++            this.disableNativeDecoder(format);
+         }
+     }
+     // Handle decoded audio data from native Opus decoder
+@@ -269,52 +298,29 @@ export class SendspinDecoder {
+             }
+             const channels = audioData.numberOfChannels;
+             const frames = audioData.numberOfFrames;
+-            const fmt = audioData.format;
++            // The frame's own rate: webCodecsFormat may already be the next track's.
++            const sampleRate = audioData.sampleRate;
+             const samples = [];
+-            for (let ch = 0; ch < channels; ch++) {
+-                samples.push(new Float32Array(frames));
+-            }
+-            if (fmt === "f32-planar") {
+-                for (let ch = 0; ch < channels; ch++) {
+-                    audioData.copyTo(samples[ch], { planeIndex: ch });
+-                }
+-            }
+-            else if (fmt === "s16-planar") {
+-                const plane = new Int16Array(frames);
+-                for (let ch = 0; ch < channels; ch++) {
+-                    audioData.copyTo(plane, { planeIndex: ch });
+-                    const out = samples[ch];
+-                    for (let i = 0; i < frames; i++)
+-                        out[i] = plane[i] / 32768.0;
+-                }
+-            }
+-            else if (fmt === "f32") {
+-                const interleaved = new Float32Array(frames * channels);
+-                audioData.copyTo(interleaved, { planeIndex: 0 });
+-                for (let ch = 0; ch < channels; ch++) {
+-                    const out = samples[ch];
+-                    for (let i = 0; i < frames; i++)
+-                        out[i] = interleaved[i * channels + ch];
+-                }
+-            }
+-            else if (fmt === "s16") {
+-                const interleaved = new Int16Array(frames * channels);
+-                audioData.copyTo(interleaved, { planeIndex: 0 });
++            try {
++                // The browser converts, whatever the decoder's own sample format is.
+                 for (let ch = 0; ch < channels; ch++) {
+-                    const out = samples[ch];
+-                    for (let i = 0; i < frames; i++)
+-                        out[i] = interleaved[i * channels + ch] / 32768.0;
++                    samples.push(new Float32Array(frames));
++                    audioData.copyTo(samples[ch], {
++                        planeIndex: ch,
++                        format: "f32-planar",
++                    });
+                 }
+             }
+-            else {
+-                console.warn(`[NativeOpus] Unsupported AudioData format: ${fmt}`);
++            catch (error) {
++                console.warn(`Sendspin: Cannot read decoded ${format.codec} audio, will use fallback:`, error);
++                this.disableNativeDecoder(format);
+                 audioData.close();
+                 return;
+             }
+             audioData.close();
+             this.onDecodedChunk({
+                 samples,
+-                sampleRate: format.sample_rate,
++                sampleRate,
+                 serverTimeUs,
+                 generation,
+             });
+@@ -465,8 +471,9 @@ export class SendspinDecoder {
+             this.opusDecoderModule = null;
+             this.opusDecoderReady = null;
+         }
+-        // Reset native Opus flag for next session
++        // Reset native decoder flags for next session
+         this.useNativeOpus = true;
++        this.useNativeFlac = true;
+         this.flacDecodingContext = null;
+         this.flacDecodingContextSampleRate = 0;
+         this.flacDecodingContextChannels = 0;
+diff --git a/dist/audio/scheduler.d.ts b/dist/audio/scheduler.d.ts
+index 253fa3e02513571dd033401275a26e7f4e6af1ed..c2602652bfd7c78692f87922b00b5e73a8402b19 100644
+--- a/dist/audio/scheduler.d.ts
++++ b/dist/audio/scheduler.d.ts
+@@ -21,6 +21,8 @@ export interface AudioSchedulerOptions {
+     silentAudioSrc?: string;
+     syncDelayMs?: number;
+     useHardwareVolume?: boolean;
++    /** AudioContext latencyHint; the browser default ("interactive") when unset. */
++    latencyHint?: AudioContextLatencyCategory | number;
+     correctionMode?: CorrectionMode;
+     storage?: SendspinStorage | null;
+     useOutputLatencyCompensation?: boolean;
+@@ -64,6 +66,7 @@ export declare class AudioScheduler {
+     private silentAudioSrc?;
+     private syncDelayMs;
+     private useHardwareVolume;
++    private latencyHint;
+     constructor(options: AudioSchedulerOptions);
+     get correctionMode(): CorrectionMode;
+     setCorrectionMode(mode: CorrectionMode): void;
+diff --git a/dist/audio/scheduler.js b/dist/audio/scheduler.js
+index 323e5e449167e3ba9bcd5c7815bce09f24748c1e..e8a6ff9ba49bd855d8273df06abd315eb8a68c2b 100644
+--- a/dist/audio/scheduler.js
++++ b/dist/audio/scheduler.js
+@@ -100,6 +100,7 @@ export class AudioScheduler {
+         this.silentAudioSrc = options.silentAudioSrc;
+         this.syncDelayMs = clampSyncDelayMs(options.syncDelayMs ?? 0);
+         this.useHardwareVolume = options.useHardwareVolume ?? false;
++        this.latencyHint = options.latencyHint;
+         this._correctionMode = options.correctionMode ?? "sync";
+         this.useOutputLatencyCompensation =
+             options.useOutputLatencyCompensation ?? true;
+@@ -424,7 +425,9 @@ export class AudioScheduler {
+             navigator.audioSession.type = "playback";
+         }
+         const streamSampleRate = this.stateManager.currentStreamFormat?.sample_rate || 48000;
+-        this.audioContext = new AudioContext({ sampleRate: streamSampleRate });
++        this.audioContext = new AudioContext(this.latencyHint === undefined
++            ? { sampleRate: streamSampleRate }
++            : { sampleRate: streamSampleRate, latencyHint: this.latencyHint });
+         this.gainNode = this.audioContext.createGain();
+         const audioElement = this.audioElement;
+         if (this.outputMode === "direct") {
+diff --git a/dist/core/core.d.ts b/dist/core/core.d.ts
+index 2ff68bdd5ffe496b4b4a398cc47bdd9fe70c2600..bac149534956eeee34a560e4becd38cced5338cb 100644
+--- a/dist/core/core.d.ts
++++ b/dist/core/core.d.ts
+@@ -8,7 +8,7 @@
+  */
+ import { StateManager } from "./state-manager.js";
+ import { SendspinTimeFilter } from "./time-filter.js";
+-import type { SendspinCoreConfig, DecodedAudioChunk, StreamFormat, SupportedFormat, GoodbyeReason, PlayerState, ControllerCommand, ControllerCommands } from "../types.js";
++import type { ArtworkStreamConfig, SendspinCoreConfig, DecodedAudioChunk, StreamFormat, SupportedFormat, GoodbyeReason, PlayerState, ControllerCommand, ControllerCommands } from "../types.js";
+ import type { StreamHandler } from "../internal-types.js";
+ export declare class SendspinCore implements StreamHandler {
+     private wsManager;
+@@ -25,10 +25,14 @@ export declare class SendspinCore implements StreamHandler {
+     private pairing;
+     private handshakeInfo;
+     private applicationRoles;
++    private artworkStreamActive;
+     private _onAudioData?;
+     private _onStreamStart?;
+     private _onStreamClear?;
+     private _onStreamEnd?;
++    private _onArtworkStreamStart?;
++    private _onArtworkFrame?;
++    private _onArtworkStreamEnd?;
+     private _onVolumeUpdate?;
+     private _onSyncDelayChange?;
+     private _onConnectionOpen?;
+@@ -42,6 +46,8 @@ export declare class SendspinCore implements StreamHandler {
+     handleStreamClear(fromTimestampUs?: number): void;
+     handleStreamEnd(): void;
+     private discardPendingAudio;
++    handleArtworkStreamStart(config: ArtworkStreamConfig): void;
++    handleArtworkStreamEnd(): void;
+     handleVolumeUpdate(): void;
+     private applyDelay;
+     handleSyncDelayChange(delayMs: number): void;
+@@ -50,6 +56,15 @@ export declare class SendspinCore implements StreamHandler {
+     set onStreamStart(cb: ((format: StreamFormat, isFormatUpdate: boolean) => void) | undefined);
+     set onStreamClear(cb: ((fromTimestampUs?: number) => void) | undefined);
+     set onStreamEnd(cb: (() => void) | undefined);
++    /** Called with the artwork object of each stream/start, also when its channels change. */
++    set onArtworkStreamStart(cb: ((config: ArtworkStreamConfig) => void) | undefined);
++    /**
++     * Called with each artwork binary message (types 8-11) of an active artwork
++     * stream, as received: announce, part or cancel. The app reassembles images.
++     */
++    set onArtworkFrame(cb: ((frame: Uint8Array) => void) | undefined);
++    /** Called on stream/end, loss of the artwork role, or loss of the connection. */
++    set onArtworkStreamEnd(cb: (() => void) | undefined);
+     set onVolumeUpdate(cb: (() => void) | undefined);
+     set onSyncDelayChange(cb: ((delayMs: number) => void) | undefined);
+     set onConnectionOpen(cb: (() => void) | undefined);
+@@ -64,6 +79,8 @@ export declare class SendspinCore implements StreamHandler {
+     disconnect(reason?: GoodbyeReason): void;
+     /** Leave the current group. Does nothing until the server has activated the connection. */
+     leaveGroup(): void;
++    /** Report whether the client is available for Sendspin playback. */
++    setAvailable(available: boolean): void;
+     setVolume(volume: number): void;
+     setMuted(muted: boolean): void;
+     setSyncDelay(delayMs: number): void;
+diff --git a/dist/core/core.js b/dist/core/core.js
+index 9e2070c1bb44dbcbfc1f64b977bf3622e83f39d0..d73574e177b0181fb8c23fbdf461555d2ad8a59a 100644
+--- a/dist/core/core.js
++++ b/dist/core/core.js
+@@ -25,6 +25,7 @@ import { encodePairingToken } from "./noise/pairing-token.js";
+ export class SendspinCore {
+     constructor(config) {
+         this.handshakeInfo = null;
++        this.artworkStreamActive = false;
+         this.applicationRoles = new ApplicationRoles(config.applicationRoles ?? [], {
+             sendControl: (msg, role) => this.transport.sendControl(msg, role),
+             sendBinary: (type, data, role) => this.transport.sendBinary(type, data, role),
+@@ -108,6 +109,8 @@ export class SendspinCore {
+         this.protocolHandler = new ProtocolHandler(this.transport, helloContext, this, // this class implements StreamHandler
+         this.stateManager, this.timeFilter, {
+             clientName,
++            supportedRoles: config.supportedRoles,
++            artworkChannels: config.artworkChannels,
+             productName: config.productName,
+             manufacturer: config.manufacturer,
+             softwareVersion: config.softwareVersion,
+@@ -161,6 +164,7 @@ export class SendspinCore {
+         // starts clean and a synchronous send from onConnectionOpen can't emit a
+         // frame under the dead session's keys.
+         this.transport.onSocketClosed();
++        this.handleArtworkStreamEnd();
+         this.handshakeInfo = null;
+         this.protocolHandler.stopTimeSync();
+         this.protocolHandler.resetActivation();
+@@ -175,8 +179,15 @@ export class SendspinCore {
+     // (called by ProtocolHandler)
+     // ========================================
+     handleBinaryMessage(data) {
++        const type = new Uint8Array(data)[0];
++        // Artwork channels 0-3. Frames go to the app as received, type byte included.
++        if (type >= 8 && type <= 11) {
++            if (this.artworkStreamActive)
++                this._onArtworkFrame?.(new Uint8Array(data));
++            return;
++        }
+         // Ignore binary IDs other than player audio chunks.
+-        if (new Uint8Array(data)[0] !== 4)
++        if (type !== 4)
+             return;
+         if (data.byteLength < 13) {
+             console.warn("Sendspin: closing the connection due to an invalid audio message shorter than 13 bytes");
+@@ -215,6 +226,16 @@ export class SendspinCore {
+         this.stateManager.resetStreamAnchors();
+         this.decoder.clearState();
+     }
++    handleArtworkStreamStart(config) {
++        this.artworkStreamActive = true;
++        this._onArtworkStreamStart?.(config);
++    }
++    handleArtworkStreamEnd() {
++        if (!this.artworkStreamActive)
++            return;
++        this.artworkStreamActive = false;
++        this._onArtworkStreamEnd?.();
++    }
+     handleVolumeUpdate() {
+         this._onVolumeUpdate?.();
+     }
+@@ -244,6 +265,15 @@ export class SendspinCore {
+     set onStreamEnd(cb) {
+         this._onStreamEnd = cb;
+     }
++    set onArtworkStreamStart(cb) {
++        this._onArtworkStreamStart = cb;
++    }
++    set onArtworkFrame(cb) {
++        this._onArtworkFrame = cb;
++    }
++    set onArtworkStreamEnd(cb) {
++        this._onArtworkStreamEnd = cb;
++    }
+     set onVolumeUpdate(cb) {
+         this._onVolumeUpdate = cb;
+     }
+@@ -315,6 +345,10 @@ export class SendspinCore {
+     leaveGroup() {
+         this.protocolHandler.sendLeave();
+     }
++    /** Report whether the client is available for Sendspin playback. */
++    setAvailable(available) {
++        this.protocolHandler.setAvailable(available);
++    }
+     // ========================================
+     // Volume / Mute
+     // ========================================
+diff --git a/dist/core/protocol-handler.d.ts b/dist/core/protocol-handler.d.ts
+index 2b835a72282fbeac3655972c02fda5cb2624190e..e667a832d6434967eb167e92a55c640a531f0630 100644
+--- a/dist/core/protocol-handler.d.ts
++++ b/dist/core/protocol-handler.d.ts
+@@ -1,5 +1,5 @@
+ import type { SendspinTimeFilter } from "./time-filter.js";
+-import type { Codec, ControllerCommand, ControllerCommands, GoodbyeReason, ServerMessage, SupportedFormat, SupportedPairMethods } from "../types.js";
++import type { ArtworkChannel, Codec, ControllerCommand, ControllerCommands, GoodbyeReason, ServerMessage, SendspinRole, SupportedFormat, SupportedPairMethods } from "../types.js";
+ import type { StreamHandler } from "../internal-types.js";
+ import { type StateManager } from "./state-manager.js";
+ import type { ApplicationRoles } from "./application-roles.js";
+@@ -12,6 +12,8 @@ export interface HelloContext {
+ }
+ export interface ProtocolHandlerConfig {
+     clientName?: string;
++    supportedRoles?: SendspinRole[];
++    artworkChannels?: ArtworkChannel[];
+     productName?: string;
+     manufacturer?: string;
+     softwareVersion?: string;
+@@ -35,6 +37,9 @@ export declare class ProtocolHandler {
+     private stateManager;
+     private timeFilter;
+     private clientName;
++    private supportedRoles;
++    private artworkChannels?;
++    private available;
+     private productName?;
+     private manufacturer?;
+     private softwareVersion?;
+@@ -82,6 +87,8 @@ export declare class ProtocolHandler {
+     get preferredFormat(): SupportedFormat | null;
+     setPreferredFormat(format: SupportedFormat | null): void;
+     sendStateUpdate(skipHardwareRead?: boolean): void;
++    /** Report whether the client is available for Sendspin playback. */
++    setAvailable(available: boolean): void;
+     sendGoodbye(reason: GoodbyeReason): void;
+     sendLeave(): void;
+     sendCommand<T extends ControllerCommand>(command: T, params: ControllerCommands[T]): void;
+diff --git a/dist/core/protocol-handler.js b/dist/core/protocol-handler.js
+index b1fab231eb11707a2a49c145ac1fde35e4261c9c..663ddae9e44ed53327ca88ec814abb604c9c00d2 100644
+--- a/dist/core/protocol-handler.js
++++ b/dist/core/protocol-handler.js
+@@ -25,6 +25,17 @@ export class ProtocolHandler {
+         this.activated = false;
+         this.activeRoles = null;
+         this.lastSentState = null;
++        this.available = true;
++        this.supportedRoles = config.supportedRoles ?? [
++            "player@v1",
++            "controller@v1",
++            "metadata@v1",
++        ];
++        this.artworkChannels = config.artworkChannels;
++        if (this.supportedRoles.includes("artwork@v1") &&
++            !(this.artworkChannels?.length >= 1 && this.artworkChannels.length <= 4)) {
++            throw new RangeError("artwork@v1 requires 1-4 artworkChannels");
++        }
+         this.clientName = config.clientName ?? "Sendspin Player";
+         this.productName = config.productName;
+         this.manufacturer = config.manufacturer;
+@@ -115,6 +126,9 @@ export class ProtocolHandler {
+                 this.stateManager.currentStreamFormat !== null) {
+                 this.endPlayerStream();
+             }
++            if (removedRoles.includes("artwork@v1")) {
++                this.streamHandler.handleArtworkStreamEnd();
++            }
+             this.stateManager.discardRoleState(removedRoles.map((role) => role.split("@")[0]));
+             // A version swap can leave client/state unchanged, but the server still needs one.
+             if (this.applicationRoles?.applyActivation(nextRoles)) {
+@@ -177,6 +191,9 @@ export class ProtocolHandler {
+         return (localUs - performance.now() * 1000) / 1000;
+     }
+     handleStreamStart(message) {
++        if (message.payload.artwork && this.activeRoles?.has("artwork@v1")) {
++            this.streamHandler.handleArtworkStreamStart(message.payload.artwork);
++        }
+         const format = message.payload.player;
+         if (!format)
+             return;
+@@ -208,6 +225,9 @@ export class ProtocolHandler {
+     }
+     handleStreamEnd(message) {
+         const roles = message.payload?.roles;
++        if (!roles || roles.includes("artwork")) {
++            this.streamHandler.handleArtworkStreamEnd();
++        }
+         if (!roles || roles.includes("player")) {
+             console.log("Sendspin: Stream ended");
+             this.endPlayerStream();
+@@ -272,15 +292,15 @@ export class ProtocolHandler {
+     }
+     // client_id and version live in client/init, not the hello.
+     sendClientHello() {
+-        const supportedFormats = this.supportedFormats;
++        const supportedFormats = this.supportedRoles.includes("player@v1")
++            ? this.supportedFormats
++            : null;
+         const hello = {
+             type: "client/hello",
+             payload: {
+                 name: this.clientName,
+                 supported_roles: [
+-                    "player@v1",
+-                    "controller@v1",
+-                    "metadata@v1",
++                    ...this.supportedRoles,
+                     ...(this.applicationRoles?.supportedRoles ?? []),
+                 ],
+                 supported_pair_methods: this.helloContext.pairMethods(),
+@@ -290,10 +310,13 @@ export class ProtocolHandler {
+                     manufacturer: this.manufacturer,
+                     software_version: this.softwareVersion,
+                 },
+-                "player@v1_support": {
+-                    supported_formats: supportedFormats,
+-                    buffer_capacity: this.bufferCapacity ?? getDefaultBufferCapacity(supportedFormats),
+-                },
++                // A client without the player role is not an audio destination.
++                ...(supportedFormats && {
++                    "player@v1_support": {
++                        supported_formats: supportedFormats,
++                        buffer_capacity: this.bufferCapacity ?? getDefaultBufferCapacity(supportedFormats),
++                    },
++                }),
+                 ...this.applicationRoles?.helloSupport,
+             },
+         };
+@@ -344,7 +367,7 @@ export class ProtocolHandler {
+             muted = externalVol.muted;
+         }
+         const payload = {
+-            available: true,
++            available: this.available,
+         };
+         if (this.activeRoles?.has("player@v1")) {
+             payload.player = {
+@@ -358,6 +381,9 @@ export class ProtocolHandler {
+             if (this.formatPreference)
+                 payload.player.format = this.formatPreference;
+         }
++        if (this.activeRoles?.has("artwork@v1")) {
++            payload.artwork = { channels: this.artworkChannels };
++        }
+         Object.assign(payload, this.applicationRoles?.clientStateObjects());
+         const serialized = JSON.stringify(payload);
+         if (serialized === this.lastSentState)
+@@ -369,6 +395,11 @@ export class ProtocolHandler {
+         };
+         this.sender.sendControl(message);
+     }
++    /** Report whether the client is available for Sendspin playback. */
++    setAvailable(available) {
++        this.available = available;
++        this.sendStateUpdate();
++    }
+     // Send goodbye message before disconnecting
+     sendGoodbye(reason) {
+         this.sender.sendControl({
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index 96970931f032c1c0a994103eb8038856d98aa250..1daa58105a0a08e8329b251d615421dff2bc1411 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -32,6 +32,8 @@ export declare class SendspinPlayer {
+     destroy(reason?: GoodbyeReason): void;
+     /** Leave the current group. Does nothing until the server has activated the connection. */
+     leaveGroup(): void;
++    /** Report whether the client is available for Sendspin playback. */
++    setAvailable(available: boolean): void;
+     setVolume(volume: number): void;
+     setMuted(muted: boolean): void;
+     setSyncDelay(delayMs: number): void;
+diff --git a/dist/index.js b/dist/index.js
+index e3efdc4d1222c80d0de1ad433f9372b62534a9e1..1069ea697f6508179ea102121483bf6c91bc471d 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -52,6 +52,7 @@ export class SendspinPlayer {
+         this.core = new SendspinCore({
+             url: config.url,
+             clientName: config.clientName,
++            supportedRoles: config.supportedRoles,
+             productName: config.productName,
+             manufacturer: config.manufacturer,
+             softwareVersion: config.softwareVersion,
+@@ -94,6 +95,7 @@ export class SendspinPlayer {
+             silentAudioSrc: isAndroid ? SILENT_AUDIO_SRC : undefined,
+             syncDelayMs: syncDelay,
+             useHardwareVolume: config.useHardwareVolume ?? false,
++            latencyHint: config.latencyHint,
+             correctionMode: config.correctionMode ?? "sync",
+             storage,
+             useOutputLatencyCompensation: config.useOutputLatencyCompensation ?? true,
+@@ -213,6 +215,10 @@ export class SendspinPlayer {
+     leaveGroup() {
+         this.core.leaveGroup();
+     }
++    /** Report whether the client is available for Sendspin playback. */
++    setAvailable(available) {
++        this.core.setAvailable(available);
++    }
+     // Set volume (0-100). Throws RangeError if NaN. With useHardwareVolume, report a device volume change.
+     setVolume(volume) {
+         this.core.setVolume(volume);
+diff --git a/dist/internal-types.d.ts b/dist/internal-types.d.ts
+index 129fc0e75280ff31deba7aac2a2bf1c4242400bf..8ddecec7b82887783bb11703a0a629801f9730a0 100644
+--- a/dist/internal-types.d.ts
++++ b/dist/internal-types.d.ts
+@@ -2,7 +2,7 @@
+  * Internal plumbing types shared across SDK modules but not part of the
+  * public API surface. These are intentionally NOT re-exported from index.ts.
+  */
+-import type { StreamFormat } from "./types.js";
++import type { ArtworkStreamConfig, StreamFormat } from "./types.js";
+ export interface AudioBufferQueueItem {
+     buffer: AudioBuffer;
+     serverTime: number;
+@@ -17,6 +17,8 @@ export interface StreamHandler {
+     handleStreamStart(format: StreamFormat, isFormatUpdate: boolean): void;
+     handleStreamClear(fromTimestampUs?: number): void;
+     handleStreamEnd(): void;
++    handleArtworkStreamStart(config: ArtworkStreamConfig): void;
++    handleArtworkStreamEnd(): void;
+     handleVolumeUpdate(): void;
+     handleSyncDelayChange(delayMs: number): void;
+     getSyncDelayMs(): number;
+diff --git a/dist/types.d.ts b/dist/types.d.ts
+index acb2b8e5fc4577148e029c4d631cfc9731d563ec..a312abd5ce786722ece0362c04ea68b5905b709c 100644
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -88,6 +88,7 @@ export interface ClientHello {
+             manufacturer?: string;
+             software_version?: string;
+         };
++        /** Present only when supported_roles lists player@v1. */
+         "player@v1_support"?: {
+             supported_formats: Array<{
+                 codec: string;
+@@ -118,6 +119,10 @@ export interface ClientState {
+             supported_commands: Array<"volume" | "mute" | "set_output_delay">;
+             format?: SupportedFormat;
+         };
++        /** Present while the artwork role is active. */
++        artwork?: {
++            channels: ArtworkChannel[];
++        };
+     };
+ }
+ export interface ClientGoodbye {
+@@ -205,6 +210,7 @@ export interface StreamStart {
+     payload: {
+         server_transmitted: number;
+         player?: StreamFormat;
++        artwork?: ArtworkStreamConfig;
+     };
+ }
+ export interface StreamClear {
+@@ -408,6 +414,19 @@ export interface CorrectionThresholds {
+     /** Whether the recorrection monitor runs in this mode */
+     enableRecorrectionMonitor: boolean;
+ }
++/** A built-in role this SDK implements. */
++export type SendspinRole = "player@v1" | "controller@v1" | "metadata@v1" | "artwork@v1";
++/** An artwork channel; format, width and height are required unless source is "none". */
++export interface ArtworkChannel {
++    source: "album" | "artist" | "none";
++    format?: "jpeg" | "png";
++    width?: number;
++    height?: number;
++}
++/** The artwork object of stream/start; the array index is the channel number. */
++export interface ArtworkStreamConfig {
++    channels: ArtworkChannel[];
++}
+ export interface SupportedFormat {
+     codec: string;
+     channels: number;
+@@ -431,6 +450,13 @@ export interface SendspinPlayerConfig extends SendspinCoreConfig {
+      *   Best for single-device playback where audio quality is priority. Using this mode makes the player non-compliant with the Sendspin specification.
+      */
+     correctionMode?: CorrectionMode;
++    /**
++     * latencyHint for the AudioContext. The browser default ("interactive")
++     * asks for the smallest output buffer; "playback" lets a buffered stream
++     * use a larger, power-friendly one. The extra output latency is measured
++     * and compensated like any other.
++     */
++    latencyHint?: AudioContextLatencyCategory | number;
+     /**
+      * Override default correction thresholds per mode.
+      * Partially override any mode — unspecified fields keep their defaults.
+@@ -570,6 +596,19 @@ export interface SendspinCoreConfig {
+     url?: string;
+     /** Human-readable name for this player. Auto-generated if not provided. */
+     clientName?: string;
++    /**
++     * Built-in roles to advertise in client/hello, in preference order.
++     * Without player@v1 the hello carries no player@v1_support.
++     * Default: ["player@v1", "controller@v1", "metadata@v1"]
++     */
++    supportedRoles?: SendspinRole[];
++    /**
++     * Artwork channels (1-4) declared in client/state while artwork@v1 is
++     * active; the array index is the channel number. Required when
++     * supportedRoles lists artwork@v1. SendspinCore only: images arrive through
++     * its onArtworkStreamStart, onArtworkFrame and onArtworkStreamEnd.
++     */
++    artworkChannels?: ArtworkChannel[];
+     /** Product name advertised in client/hello. Omitted when not set. */
+     productName?: string;
+     /** Manufacturer advertised in client/hello. Omitted when not set. */

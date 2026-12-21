@@ -18,6 +18,9 @@ overrides:
   terser@>=5.0.0 <5.51.3: '>=5.51.3 <6'
   minimatch@>=11.0.6 <11.0.10: '>=11.0.10 <12'
 
+patchedDependencies:
+  '@sendspin/sendspin-js@6.1.0': d030e288f8a8fcff4db34d7bf1e1bad9b0884891fcacf332d3cb5fc9c832eb94
+
 importers:
 
   .:
@@ -39,7 +42,7 @@ importers:
         version: 2.4.0
       '@sendspin/sendspin-js':
         specifier: 6.1.0
-        version: 6.1.0
+        version: 6.1.0(patch_hash=d030e288f8a8fcff4db34d7bf1e1bad9b0884891fcacf332d3cb5fc9c832eb94)
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(sass@1.108.2)(terser@5.51.4)(yaml@2.9.1))
@@ -6622,7 +6625,7 @@ snapshots:
 
   '@scure/base@2.4.0': {}
 
-  '@sendspin/sendspin-js@6.1.0':
+  '@sendspin/sendspin-js@6.1.0(patch_hash=d030e288f8a8fcff4db34d7bf1e1bad9b0884891fcacf332d3cb5fc9c832eb94)':
     dependencies:
       '@noble/ciphers': 2.4.0
       '@noble/curves': 2.4.0

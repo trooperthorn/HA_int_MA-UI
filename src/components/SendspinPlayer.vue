@@ -395,6 +395,10 @@ function startPlayer() {
           // directly delays first audio and must stay small. Once playback is
           // running the buffer grows well beyond this on its own.
           minBufferMs: buffer.minBufferMs,
+          // A phone runs a buffered stream, not an instrument: the larger
+          // output buffer "playback" asks for survives the WebView being
+          // throttled, and the SDK measures and compensates its latency.
+          latencyHint: isMobileOutput ? "playback" : undefined,
           onStateChange: (state) => {
             reportFormat();
             if (

@@ -168,6 +168,7 @@ const {
         codecs?: string[];
         minBufferMs?: number;
         requiredLeadTimeMs?: number;
+        latencyHint?: string;
         reconnect?: { onReconnected?: () => void };
         onStateChange?: (state: SendspinState) => void;
       } | null,
@@ -628,6 +629,8 @@ describe("SendspinPlayer MediaSession", () => {
       expect(webPlayerStatus.rung).toBe(2);
       expect(listeners.size).toBe(1);
       expect(mockSetMinBufferMs).toHaveBeenLastCalledWith(5000);
+      // the test user agent counts as a phone: the power-friendly hint
+      expect(sendspinState.lastOptions?.latencyHint).toBe("playback");
 
       // the phone drops to 2G: the last rung at once
       connection.effectiveType = "2g";

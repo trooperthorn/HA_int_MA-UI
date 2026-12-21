@@ -48,7 +48,7 @@
         </button>
         <button
           type="button"
-          :disabled="!displayPlayer.active_group || grouping"
+          :disabled="!getGroupedWithPlayerId(displayPlayer) || grouping"
           @click="leavePlayer"
         >
           {{ $t("sendspin_display.leave") }}
@@ -97,8 +97,9 @@ import {
   SendspinDisplaySession,
   type DisplaySnapshot,
 } from "@/plugins/sendspin-display";
+import { canPlayAudio, getGroupedWithPlayerId } from "@/helpers/players";
 import { api } from "@/plugins/api";
-import { PlayerFeature, PlayerType } from "@/plugins/api/interfaces";
+import { PlayerFeature } from "@/plugins/api/interfaces";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 const snapshot = ref<DisplaySnapshot>({
@@ -126,8 +127,7 @@ const groupTargets = computed(() => {
         player.player_id !== display.player_id &&
         player.enabled &&
         player.available &&
-        player.type !== PlayerType.DISPLAY &&
-        player.type !== PlayerType.VISUALIZER &&
+        canPlayAudio(player) &&
         player.supported_features.includes(PlayerFeature.SET_MEMBERS) &&
         (display.can_group_with.includes(player.player_id) ||
           display.can_group_with.includes(player.provider)),
